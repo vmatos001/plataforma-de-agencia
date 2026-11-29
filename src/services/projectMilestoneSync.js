@@ -13,7 +13,7 @@ export const PLAYBOOK_12_FASES_KEYS = [
   { id: 'fase-4', titulo: 'Landing Page de Alta Conversión con Cotizador en 4 Pasos', hitoTarget: 'h-4', faseNum: 4 },
   { id: 'fase-5', titulo: 'Arquitectura Multilingüe Nativa en Espejo (i18n)', hitoTarget: 'h-5', faseNum: 5 },
   { id: 'fase-6', titulo: 'Páginas Interiores Especializadas, B2B Fiscal & Rutas Legales', hitoTarget: 'h-5', faseNum: 6 },
-  { id: 'fase-7', titulo: 'Micro-interacciones Cinemáticas con GSAP & ScrollTrigger', hitoTarget: 'h-5', faseNum: 7 },
+  { id: 'fase-7', titulo: 'Micro-interacciones Nativas con CSS & IntersectionObserver', hitoTarget: 'h-5', faseNum: 7 },
   { id: 'fase-8', titulo: 'Testimonios Nativos Google Maps 5.0★', hitoTarget: 'h-5', faseNum: 8 },
   { id: 'fase-9', titulo: 'WPO Móvil Extrema (90+ en PageSpeed Mobile)', hitoTarget: 'h-6', faseNum: 9 },
   { id: 'fase-10', titulo: 'Optimización y Certificación Agéntica de IA', hitoTarget: 'h-6', faseNum: 10 },

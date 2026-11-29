@@ -61,8 +61,8 @@ export const PLAYBOOK_12_FASES = [
   },
   {
     id: 'fase-7',
-    titulo: 'Fase 7: Micro-interacciones Cinemáticas con GSAP & ScrollTrigger',
-    descripcion: 'Animaciones suaves a 60 fps aceleradas por GPU, contadores numéricos diferidos al viewport sin bloquear FCP.',
+    titulo: 'Fase 7: Micro-interacciones Nativas con CSS & IntersectionObserver',
+    descripcion: 'Animaciones y transiciones en CSS nativo (transform/opacity a 60 fps), reveals al hacer scroll con IntersectionObserver y contadores numéricos diferidos al entrar en el viewport sin bloquear el FCP. CERO librerías de animación de terceros (sin GSAP/ScrollTrigger); optimización primero, sin peso de JS de animación más allá del observer.',
     columna: 'backlog',
     horasEstimadas: 1.5,
     horasRegistradas: 0.0,
