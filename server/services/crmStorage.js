@@ -2,7 +2,12 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getLeads } from './storage.js';
-import { syncLeadToCloud, deleteLeadFromCloud } from './cloudSync.js';
+import {
+  syncLeadToCloud,
+  deleteLeadFromCloud,
+  fetchCrmLeadsFromCloud,
+  fetchCrmLeadByIdFromCloud
+} from './cloudSync.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -432,5 +437,125 @@ export function updateWhatsAppLeadMeta(id, meta) {
 
   saveCrmLeads(leads);
   return leads[idx];
+}
+
+// ============================================================================
+// CAPA ASÍNCRONA CON FALLBACK A CLOUD FIRESTORE (ENTORNOS SERVERLESS / NUBE)
+// En local (donde existe server/data/crm_leads.json) delega 100% al comportamiento
+// síncrono local existente. En la nube (sin archivo local) lee y persiste
+// directamente en Cloud Firestore esperando confirmación antes de responder.
+// ============================================================================
+
+export function hasLocalCrmFile() {
+  return fs.existsSync(CRM_PATH);
+}
+
+export async function getCrmLeadsAsync() {
+  if (hasLocalCrmFile()) {
+    return getCrmLeads();
+  }
+  return await fetchCrmLeadsFromCloud();
+}
+
+export async function getCrmLeadByIdAsync(idOrPhone) {
+  if (hasLocalCrmFile()) {
+    const leads = getCrmLeads();
+    return (
+      leads.find(
+        l =>
+          l.id === idOrPhone ||
+          l.leadId === idOrPhone ||
+          (l.telefono && String(l.telefono).includes(idOrPhone))
+      ) || null
+    );
+  }
+  return await fetchCrmLeadByIdFromCloud(idOrPhone);
+}
+
+export async function saveCrmLeadAsync(lead, allLeadsForLocal = null) {
+  if (hasLocalCrmFile()) {
+    if (Array.isArray(allLeadsForLocal)) {
+      saveCrmLeads(allLeadsForLocal);
+    } else {
+      const leads = getCrmLeads();
+      const idx = leads.findIndex(l => l.id === lead.id);
+      if (idx !== -1) {
+        leads[idx] = lead;
+      } else {
+        leads.unshift(lead);
+      }
+      saveCrmLeads(leads);
+    }
+    return lead;
+  }
+  await syncLeadToCloud(lead, { strict: true });
+  return lead;
+}
+
+export async function updateCrmLeadStageAsync(id, nuevaEtapa) {
+  if (hasLocalCrmFile()) {
+    return updateCrmLeadStage(id, nuevaEtapa);
+  }
+
+  const lead = await fetchCrmLeadByIdFromCloud(id);
+  if (!lead) return null;
+
+  const probabilidades = {
+    nuevo: 10,
+    contactado: 25,
+    calificado: 35,
+    reunion: 45,
+    propuesta_enviada: 65,
+    negociacion: 85,
+    ganado: 100,
+    perdido: 0
+  };
+
+  lead.etapa = nuevaEtapa;
+  lead.probabilidad = probabilidades[nuevaEtapa] ?? 20;
+  lead.actualizadoEn = new Date().toISOString().split('T')[0];
+
+  if (lead.portalConfig) {
+    if (nuevaEtapa === 'ganado') {
+      lead.portalConfig.progresoPorcentaje = 60;
+      lead.portalConfig.faseActual = 'Desarrollo Web & StoryBrand';
+    } else if (nuevaEtapa === 'negociacion') {
+      lead.portalConfig.progresoPorcentaje = 40;
+      lead.portalConfig.faseActual = 'Revisión de Contrato SOW';
+    } else if (nuevaEtapa === 'propuesta_enviada') {
+      lead.portalConfig.progresoPorcentaje = 25;
+      lead.portalConfig.faseActual = 'Presupuesto Presentado';
+    }
+  }
+
+  await syncLeadToCloud(lead, { strict: true });
+  return lead;
+}
+
+export async function addCrmInteractionAsync(id, interaction) {
+  if (hasLocalCrmFile()) {
+    return addCrmInteraction(id, interaction);
+  }
+
+  const lead = await fetchCrmLeadByIdFromCloud(id);
+  if (!lead) return null;
+
+  const nuevaInteraccion = {
+    id: 'int-' + Date.now(),
+    tipo: interaction.tipo || 'nota',
+    fecha: interaction.fecha || new Date().toISOString().split('T')[0],
+    titulo: interaction.titulo || 'Registro de Actividad',
+    detalle: interaction.detalle || '',
+    proximoPaso: interaction.proximoPaso || '',
+    fechaProximoPaso: interaction.fechaProximoPaso || '',
+    ...(interaction.autor ? { autor: interaction.autor } : {})
+  };
+
+  if (!Array.isArray(lead.interacciones)) lead.interacciones = [];
+  lead.interacciones.unshift(nuevaInteraccion);
+  lead.actualizadoEn = new Date().toISOString().split('T')[0];
+
+  await syncLeadToCloud(lead, { strict: true });
+  return lead;
 }
 

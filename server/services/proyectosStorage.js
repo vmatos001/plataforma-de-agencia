@@ -1,16 +1,24 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { syncProyectoToCloud } from './cloudSync.js';
+import { syncProyectoToCloud, fetchProyectosFromCloud } from './cloudSync.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROYECTOS_PATH = path.join(__dirname, '../data/proyectos.json');
 
+export function hasLocalProyectosFile() {
+  return fs.existsSync(PROYECTOS_PATH);
+}
+
 export function getProyectos() {
   try {
     if (!fs.existsSync(PROYECTOS_PATH)) {
-      fs.writeFileSync(PROYECTOS_PATH, '[]', 'utf8');
+      try {
+        fs.writeFileSync(PROYECTOS_PATH, '[]', 'utf8');
+      } catch {
+        // Entorno serverless / solo lectura
+      }
       return [];
     }
     const data = fs.readFileSync(PROYECTOS_PATH, 'utf8');
@@ -19,6 +27,30 @@ export function getProyectos() {
     console.error('Error leyendo proyectos.json:', err);
     return [];
   }
+}
+
+export async function getProyectosAsync() {
+  if (hasLocalProyectosFile()) {
+    return getProyectos();
+  }
+  return await fetchProyectosFromCloud();
+}
+
+export async function saveProyectoAsync(proyecto, allProyectosForLocal = null) {
+  if (hasLocalProyectosFile()) {
+    if (Array.isArray(allProyectosForLocal)) {
+      saveProyectos(allProyectosForLocal);
+    } else {
+      const list = getProyectos();
+      const idx = list.findIndex(p => p.id === proyecto.id);
+      if (idx !== -1) list[idx] = proyecto;
+      else list.push(proyecto);
+      saveProyectos(list);
+    }
+    return proyecto;
+  }
+  await syncProyectoToCloud(proyecto, { strict: true });
+  return proyecto;
 }
 
 export function saveProyectos(list) {

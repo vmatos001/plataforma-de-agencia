@@ -8,23 +8,26 @@ import {
 
 // Importación directa de capas de servicio (Modo In-Process de Alta Resiliencia)
 import { 
+  hasLocalCrmFile,
   getCrmLeads, 
-  getCrmLeadById, 
-  updateCrmLeadStage, 
-  addCrmInteraction, 
-  updateWhatsAppLeadMeta, 
-  saveCrmLeads 
+  getCrmLeadsAsync,
+  getCrmLeadByIdAsync,
+  updateCrmLeadStageAsync, 
+  addCrmInteractionAsync, 
+  saveCrmLeadAsync 
 } from '../services/crmStorage.js';
 import { 
-  getPresupuestos, 
-  savePresupuestos 
+  getPresupuestosAsync, 
+  savePresupuestoAsync 
 } from '../services/presupuestosStorage.js';
 import { 
-  getProyectos, 
-  saveProyectos 
+  getProyectosAsync, 
+  saveProyectoAsync 
 } from '../services/proyectosStorage.js';
 import { 
+  hasLocalCmsFile,
   getCmsSites, 
+  getCmsSitesAsync,
   saveCmsSites 
 } from '../services/headlessCmsStorage.js';
 import { 
@@ -32,8 +35,8 @@ import {
   verifyMcpAgentKey
 } from '../services/agencySettingsStorage.js';
 import { 
-  getLeads, 
-  saveLeads 
+  hasLocalLeadsFile,
+  getLeads
 } from '../services/storage.js';
 import { logSecurityEvent } from '../services/auditLogger.js';
 
@@ -688,12 +691,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const countryFilter = args.country || 'ALL';
       const limit = Number(args.limit) || 10;
 
-      const leadsPool = getLeads();
-      const crmPool = getCrmLeads();
+      const leadsPool = hasLocalLeadsFile() ? getLeads() : [];
+      const crmPool = await getCrmLeadsAsync();
       const combined = [...leadsPool, ...crmPool];
 
       const matches = combined.filter(l => {
-        const text = `${l.empresa || ''} ${l.contacto || ''} ${l.rubro || ''} ${l.actividad || ''} ${l.ubicacion || ''}`.toLowerCase();
+        const text = `${l.empresa || l.nombreEmpresa || ''} ${l.contacto || l.responsable || ''} ${l.rubro || ''} ${l.actividad || ''} ${l.ubicacion || ''} ${l.dominio || ''}`.toLowerCase();
         const matchesQuery = !q || text.includes(q);
         const matchesLoc = !loc || text.includes(loc);
         const matchesCountry = countryFilter === 'ALL' || l.pais === countryFilter;
@@ -705,14 +708,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           type: 'text',
           text: JSON.stringify({
             totalEncontrados: matches.length,
+            fuenteProspeccionDisponible: hasLocalLeadsFile(),
             leads: matches.map(m => ({
               id: m.id,
-              empresa: m.empresa,
-              contacto: m.contacto,
+              empresa: m.empresa || m.nombreEmpresa,
+              contacto: m.contacto || m.responsable,
               telefono: m.telefono,
               pais: m.pais || 'SV',
               web: m.dominio || m.web,
-              etapa: m.etapa || 'nuevo'
+              etapa: m.etapa || m.estado || 'nuevo'
             }))
           }, null, 2)
         }]
@@ -720,8 +724,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'enrich_lead') {
-      const crmLeads = getCrmLeads();
-      const lead = crmLeads.find(l => l.id === args.leadId);
+      const lead = await getCrmLeadByIdAsync(args.leadId);
       const url = args.websiteUrl || lead?.dominio || lead?.web || 'https://google.com';
 
       const diagnostic = {
@@ -748,8 +751,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'get_lead_details') {
-      const crmLeads = getCrmLeads();
-      const lead = crmLeads.find(l => l.id === args.leadId || (l.telefono && l.telefono.includes(args.leadId)));
+      const lead = await getCrmLeadByIdAsync(args.leadId);
 
       if (!lead) {
         return {
@@ -768,10 +770,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             telefono: lead.telefono,
             pais: lead.pais,
             etapa: lead.etapa,
+            valorEstimado: lead.valorEstimado ?? 0,
             temperatura: lead.whatsappData?.temperatura || lead.temperatura || 'tibio',
             resumenConversacion: lead.whatsappData?.resumenEjecutivo || lead.resumenEjecutivo || 'Sin conversación previa registrada.',
             proximaAccion: lead.whatsappData?.proximaAccion || lead.proximaAccion || 'Contactar para presentación de auditoría.',
-            notasHistorial: lead.notas || []
+            notasHistorial: lead.notas || [],
+            interacciones: lead.interacciones || []
           }, null, 2)
         }]
       };
@@ -781,7 +785,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // 2. CRM & INTELIGENCIA COMERCIAL
     // ----------------------------------------------------
     if (name === 'create_lead_from_whatsapp') {
-      const leads = getCrmLeads();
+      const localMode = hasLocalCrmFile();
+      const leads = localMode ? getCrmLeads() : null;
       const timestamp = Date.now();
       const randomSuffix = crypto.randomBytes(4).toString('hex');
       const todayStr = new Date().toISOString().split('T')[0];
@@ -846,8 +851,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         actualizadoEn: todayStr
       };
 
-      leads.unshift(newLead);
-      saveCrmLeads(leads);
+      if (localMode && Array.isArray(leads)) {
+        leads.unshift(newLead);
+        await saveCrmLeadAsync(newLead, leads);
+      } else {
+        await saveCrmLeadAsync(newLead);
+      }
 
       return {
         content: [{
@@ -866,7 +875,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'get_pipeline_leads') {
-      const leads = getCrmLeads();
+      const leads = await getCrmLeadsAsync();
       const stage = args.stage || 'ALL';
       const country = args.country || 'ALL';
       const temp = args.temperature || 'ALL';
@@ -891,6 +900,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
               telefono: l.telefono,
               pais: l.pais,
               etapa: l.etapa,
+              valorEstimado: l.valorEstimado ?? 0,
               temperatura: l.whatsappData?.temperatura || l.temperatura || 'tibio',
               proximaAccion: l.whatsappData?.proximaAccion || l.proximaAccion || 'Pendiente'
             }))
@@ -900,10 +910,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'update_lead_intelligence') {
-      const leads = getCrmLeads();
-      const idx = leads.findIndex(l => l.id === args.leadId);
+      const localMode = hasLocalCrmFile();
+      const leads = localMode ? getCrmLeads() : null;
+      const targetLead = localMode
+        ? leads.find(l => l.id === args.leadId)
+        : await getCrmLeadByIdAsync(args.leadId);
 
-      if (idx === -1) {
+      if (!targetLead) {
         return {
           content: [{ type: 'text', text: `Lead con ID ${args.leadId} no encontrado en CRM.` }],
           isError: true
@@ -913,35 +926,35 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const todayStr = new Date().toISOString().split('T')[0];
 
       // Inicializar estructura si no existe
-      if (!leads[idx].whatsappData) {
-        leads[idx].whatsappData = {};
+      if (!targetLead.whatsappData) {
+        targetLead.whatsappData = {};
       }
 
       // Actualizar inteligencia comercial
-      leads[idx].whatsappData.temperatura = args.temperature;
-      leads[idx].whatsappData.resumenEjecutivo = args.conversationSummary;
-      leads[idx].whatsappData.proximaAccion = args.nextAction;
-      leads[idx].whatsappData.fechaResumen = todayStr;
+      targetLead.whatsappData.temperatura = args.temperature;
+      targetLead.whatsappData.resumenEjecutivo = args.conversationSummary;
+      targetLead.whatsappData.proximaAccion = args.nextAction;
+      targetLead.whatsappData.fechaResumen = todayStr;
 
       // Actualizar a nivel raíz para sincronización total con los componentes
-      leads[idx].temperatura = args.temperature;
-      leads[idx].resumenEjecutivo = args.conversationSummary;
-      leads[idx].proximaAccion = args.nextAction;
-      leads[idx].actualizadoEn = todayStr;
+      targetLead.temperatura = args.temperature;
+      targetLead.resumenEjecutivo = args.conversationSummary;
+      targetLead.proximaAccion = args.nextAction;
+      targetLead.actualizadoEn = todayStr;
 
       if (args.newStage) {
-        leads[idx].etapa = args.newStage;
+        targetLead.etapa = args.newStage;
       }
 
-      saveCrmLeads(leads);
+      await saveCrmLeadAsync(targetLead, leads);
 
       return {
         content: [{
           type: 'text',
           text: `✅ Inteligencia de Lead actualizada con éxito en la plataforma:\n` +
-                `• Empresa: ${leads[idx].empresa} (${leads[idx].contacto})\n` +
+                `• Empresa: ${targetLead.empresa} (${targetLead.contacto})\n` +
                 `• Temperatura: ${args.temperature.toUpperCase()}\n` +
-                `• Etapa Actual: ${leads[idx].etapa}\n` +
+                `• Etapa Actual: ${targetLead.etapa}\n` +
                 `• Próxima Acción: "${args.nextAction}"\n` +
                 `• Resumen Registrado:\n"${args.conversationSummary}"`
         }]
@@ -949,7 +962,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'update_lead_stage') {
-      const updated = updateCrmLeadStage(args.leadId, args.newStage);
+      const updated = await updateCrmLeadStageAsync(args.leadId, args.newStage);
       if (!updated) {
         return {
           content: [{ type: 'text', text: `No se pudo actualizar la etapa. Lead ${args.leadId} no encontrado.` }],
@@ -958,7 +971,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       if (args.notes) {
-        addCrmInteraction(args.leadId, {
+        await addCrmInteractionAsync(args.leadId, {
           tipo: 'cambio_etapa',
           detalle: `Etapa cambiada a ${args.newStage}. Nota: ${args.notes}`
         });
@@ -973,7 +986,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'add_lead_note') {
-      const res = addCrmInteraction(args.leadId, {
+      const res = await addCrmInteractionAsync(args.leadId, {
         tipo: 'nota_agente_ia',
         detalle: args.note,
         autor: 'Agente MCP Autónomo'
@@ -1041,7 +1054,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'create_budget_proposal') {
-      const presupuestos = getPresupuestos();
+      const presupuestos = await getPresupuestosAsync();
       const codeNumber = presupuestos.length + 1;
       const codigo = `P-2026-${String(codeNumber).padStart(3, '0')}`;
       const precioTotal = Number(args.precioTotal);
@@ -1100,20 +1113,22 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         presupuestos.unshift(nuevaPropuesta);
       }
 
-      savePresupuestos(presupuestos);
+      const activeProp = existingIdx !== -1 ? presupuestos[existingIdx] : nuevaPropuesta;
+      await savePresupuestoAsync(activeProp, presupuestos);
 
       // Vincular al CRM lead si existe
       if (args.leadId) {
-        const crmLeads = getCrmLeads();
-        const lIdx = crmLeads.findIndex(l => l.id === args.leadId || l.leadId === args.leadId);
-        if (lIdx !== -1) {
-          crmLeads[lIdx].portalConfig = crmLeads[lIdx].portalConfig || {};
-          crmLeads[lIdx].portalConfig.presupuestoId = nuevaPropuesta.id;
-          saveCrmLeads(crmLeads);
+        const localMode = hasLocalCrmFile();
+        const crmLeads = localMode ? getCrmLeads() : null;
+        const targetLead = localMode
+          ? crmLeads.find(l => l.id === args.leadId || l.leadId === args.leadId)
+          : await getCrmLeadByIdAsync(args.leadId);
+        if (targetLead) {
+          targetLead.portalConfig = targetLead.portalConfig || {};
+          targetLead.portalConfig.presupuestoId = activeProp.id;
+          await saveCrmLeadAsync(targetLead, crmLeads);
         }
       }
-
-      const activeProp = existingIdx !== -1 ? presupuestos[existingIdx] : nuevaPropuesta;
 
       return {
         content: [{
@@ -1138,7 +1153,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'get_budget_details') {
-      const presupuestos = getPresupuestos();
+      const presupuestos = await getPresupuestosAsync();
       const prop = presupuestos.find(p => p.id === args.budgetId || p.codigo === args.budgetId);
 
       if (!prop) {
@@ -1155,7 +1170,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'update_budget_proposal') {
-      const presupuestos = getPresupuestos();
+      const presupuestos = await getPresupuestosAsync();
       const idx = presupuestos.findIndex(p => p.id === args.budgetId || p.codigo === args.budgetId);
 
       if (idx === -1) {
@@ -1209,7 +1224,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       p.actualizadoEn = new Date().toISOString();
-      savePresupuestos(presupuestos);
+      await savePresupuestoAsync(p, presupuestos);
 
       return {
         content: [{
@@ -1229,7 +1244,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'update_budget_status') {
-      const presupuestos = getPresupuestos();
+      const presupuestos = await getPresupuestosAsync();
       const idx = presupuestos.findIndex(p => p.id === args.budgetId || p.codigo === args.budgetId);
 
       if (idx === -1) {
@@ -1241,7 +1256,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
       presupuestos[idx].estado = args.status;
       presupuestos[idx].actualizadoEn = new Date().toISOString();
-      savePresupuestos(presupuestos);
+      await savePresupuestoAsync(presupuestos[idx], presupuestos);
 
       return {
         content: [{
@@ -1255,7 +1270,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // 4. DESARROLLO Y PRD
     // ----------------------------------------------------
     if (name === 'generate_project_prd') {
-      const proyectos = getProyectos();
+      const proyectos = await getProyectosAsync();
       const prdDoc = {
         id: args.projectId || `proj-${Date.now()}`,
         nombre: args.projectName,
@@ -1272,12 +1287,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       };
 
       const existingIdx = proyectos.findIndex(p => p.id === prdDoc.id);
+      let savedProj = prdDoc;
       if (existingIdx >= 0) {
         proyectos[existingIdx] = { ...proyectos[existingIdx], ...prdDoc };
+        savedProj = proyectos[existingIdx];
       } else {
         proyectos.push(prdDoc);
       }
-      saveProyectos(proyectos);
+      await saveProyectoAsync(savedProj, proyectos);
 
       return {
         content: [{
@@ -1291,7 +1308,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'get_project_prd') {
-      const proyectos = getProyectos();
+      const proyectos = await getProyectosAsync();
       const proj = proyectos.find(p => p.id === args.projectId || (p.nombre && p.nombre.toLowerCase().includes(args.projectId.toLowerCase())));
 
       if (!proj) {
@@ -1347,7 +1364,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // 6. CONTENIDOS Y HEADLESS CMS
     // ----------------------------------------------------
     if (name === 'list_cms_sites') {
-      const sites = getCmsSites();
+      const sites = await getCmsSitesAsync();
       return {
         content: [{
           type: 'text',
@@ -1366,6 +1383,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'publish_cms_article') {
+      if (!hasLocalCmsFile()) {
+        return {
+          content: [{
+            type: 'text',
+            text: 'Error: publish_cms_article solo está disponible en modo local (server/data/cms_sites.json). En entorno nube/serverless no persiste de forma segura en Firestore.'
+          }],
+          isError: true
+        };
+      }
       const sites = getCmsSites();
       const siteIdx = sites.findIndex(s => s.id === args.siteId);
 

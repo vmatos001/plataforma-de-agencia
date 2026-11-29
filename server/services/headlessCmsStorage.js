@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getProyectos } from './proyectosStorage.js';
+import { fetchCmsSitesFromCloud } from './cloudSync.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -84,6 +85,10 @@ function initializeCmsData() {
   return initialSites;
 }
 
+export function hasLocalCmsFile() {
+  return fs.existsSync(CMS_PATH);
+}
+
 export function getCmsSites() {
   try {
     if (!fs.existsSync(CMS_PATH)) return initializeCmsData();
@@ -95,6 +100,13 @@ export function getCmsSites() {
     console.error('Error leyendo cms_sites.json:', err);
     return initializeCmsData();
   }
+}
+
+export async function getCmsSitesAsync() {
+  if (hasLocalCmsFile()) {
+    return getCmsSites();
+  }
+  return await fetchCmsSitesFromCloud();
 }
 
 export function saveCmsSites(list) {

@@ -23,9 +23,15 @@ const initialLeads = [];
 
 import { pool } from './db.js';
 
+export const hasLocalLeadsFile = () => fs.existsSync(leadsFile);
+
 export const getLeads = () => {
   if (!fs.existsSync(leadsFile)) {
-    fs.writeFileSync(leadsFile, JSON.stringify(initialLeads, null, 2));
+    try {
+      fs.writeFileSync(leadsFile, JSON.stringify(initialLeads, null, 2));
+    } catch {
+      // Entorno serverless / solo lectura: no existe leads.json local
+    }
     return initialLeads;
   }
   try {

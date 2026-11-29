@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { syncPresupuestoToCloud } from './cloudSync.js';
+import { syncPresupuestoToCloud, fetchPresupuestosFromCloud } from './cloudSync.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -150,9 +150,15 @@ const realProposalSample = {
   }
 };
 
+export const hasLocalPresupuestosFile = () => fs.existsSync(presupuestosFile);
+
 export const getPresupuestos = () => {
   if (!fs.existsSync(presupuestosFile)) {
-    fs.writeFileSync(presupuestosFile, JSON.stringify([], null, 2));
+    try {
+      fs.writeFileSync(presupuestosFile, JSON.stringify([], null, 2));
+    } catch {
+      // Entorno serverless / solo lectura
+    }
     return [];
   }
   try {
@@ -161,6 +167,30 @@ export const getPresupuestos = () => {
   } catch {
     return [];
   }
+};
+
+export const getPresupuestosAsync = async () => {
+  if (hasLocalPresupuestosFile()) {
+    return getPresupuestos();
+  }
+  return await fetchPresupuestosFromCloud();
+};
+
+export const savePresupuestoAsync = async (presupuesto, allPresupuestosForLocal = null) => {
+  if (hasLocalPresupuestosFile()) {
+    if (Array.isArray(allPresupuestosForLocal)) {
+      savePresupuestos(allPresupuestosForLocal);
+    } else {
+      const list = getPresupuestos();
+      const idx = list.findIndex(p => p.id === presupuesto.id);
+      if (idx !== -1) list[idx] = presupuesto;
+      else list.unshift(presupuesto);
+      savePresupuestos(list);
+    }
+    return presupuesto;
+  }
+  await syncPresupuestoToCloud(presupuesto, { strict: true });
+  return presupuesto;
 };
 
 export const savePresupuestos = (list) => {

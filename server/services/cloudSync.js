@@ -1,5 +1,5 @@
 import { db, ensureAuth } from '../../src/services/firebase.js';
-import { doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, deleteDoc } from 'firebase/firestore';
 import { pool } from './db.js';
 
 /**
@@ -22,7 +22,7 @@ function sanitize(obj) {
 /**
  * Sincroniza un lead comercial a Cloud Firestore y Neon PostgreSQL
  */
-export async function syncLeadToCloud(lead) {
+export async function syncLeadToCloud(lead, { strict = false } = {}) {
   if (!lead || !lead.id) return false;
 
   const cleanLead = sanitize({
@@ -50,6 +50,9 @@ export async function syncLeadToCloud(lead) {
     console.error(`[CloudSync] Lead '${cleanLead.empresa || cleanLead.id}' sincronizado con Cloud Firestore.`);
   } catch (err) {
     console.warn(`[CloudSync] Advertencia Firestore lead '${cleanLead.id}':`, err.message);
+    if (strict) {
+      throw new Error(`Error persistiendo lead '${cleanLead.id}' en Cloud Firestore: ${err.message}`);
+    }
   }
 
   // 2. Sincronización con Neon PostgreSQL
@@ -146,7 +149,7 @@ export async function deleteLeadFromCloud(leadId) {
 /**
  * Sincroniza un presupuesto a Cloud Firestore y Neon PostgreSQL
  */
-export async function syncPresupuestoToCloud(presupuesto) {
+export async function syncPresupuestoToCloud(presupuesto, { strict = false } = {}) {
   if (!presupuesto || !presupuesto.id) return false;
 
   const clean = sanitize({
@@ -169,6 +172,9 @@ export async function syncPresupuestoToCloud(presupuesto) {
     console.error(`[CloudSync] Presupuesto '${clean.codigo || clean.id}' sincronizado con Cloud Firestore.`);
   } catch (err) {
     console.warn(`[CloudSync] Advertencia Firestore presupuesto '${clean.id}':`, err.message);
+    if (strict) {
+      throw new Error(`Error persistiendo presupuesto '${clean.id}' en Cloud Firestore: ${err.message}`);
+    }
   }
 
   return true;
@@ -177,7 +183,7 @@ export async function syncPresupuestoToCloud(presupuesto) {
 /**
  * Sincroniza un proyecto a Cloud Firestore y Neon PostgreSQL
  */
-export async function syncProyectoToCloud(proyecto) {
+export async function syncProyectoToCloud(proyecto, { strict = false } = {}) {
   if (!proyecto || !proyecto.id) return false;
 
   const clean = sanitize({
@@ -200,6 +206,9 @@ export async function syncProyectoToCloud(proyecto) {
     console.error(`[CloudSync] Proyecto '${clean.codigo || clean.id}' sincronizado con Cloud Firestore.`);
   } catch (err) {
     console.warn(`[CloudSync] Advertencia Firestore proyecto '${clean.id}':`, err.message);
+    if (strict) {
+      throw new Error(`Error persistiendo proyecto '${clean.id}' en Cloud Firestore: ${err.message}`);
+    }
   }
 
   return true;
@@ -225,4 +234,66 @@ export async function deleteProyectoFromCloud(id) {
   } catch {
     return false;
   }
+}
+
+/**
+ * Lee todos los leads del CRM desde Cloud Firestore (colección `crm_leads`).
+ */
+export async function fetchCrmLeadsFromCloud() {
+  await ensureAuth();
+  const snap = await getDocs(collection(db, 'crm_leads'));
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+
+/**
+ * Lee un lead específico del CRM desde Cloud Firestore por ID exacto o coincidencia de teléfono.
+ */
+export async function fetchCrmLeadByIdFromCloud(idOrPhone) {
+  if (!idOrPhone) return null;
+  const key = String(idOrPhone).trim();
+  await ensureAuth();
+
+  // Intento directo O(1) por document ID
+  const directSnap = await getDoc(doc(db, 'crm_leads', key));
+  if (directSnap.exists()) {
+    return { id: directSnap.id, ...directSnap.data() };
+  }
+
+  // Fallback por leadId o coincidencia parcial de teléfono
+  const all = await fetchCrmLeadsFromCloud();
+  return (
+    all.find(
+      l =>
+        l.id === key ||
+        l.leadId === key ||
+        (l.telefono && String(l.telefono).includes(key))
+    ) || null
+  );
+}
+
+/**
+ * Lee todos los presupuestos desde Cloud Firestore (colección `presupuestos`).
+ */
+export async function fetchPresupuestosFromCloud() {
+  await ensureAuth();
+  const snap = await getDocs(collection(db, 'presupuestos'));
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+
+/**
+ * Lee todos los proyectos desde Cloud Firestore (colección `proyectos`).
+ */
+export async function fetchProyectosFromCloud() {
+  await ensureAuth();
+  const snap = await getDocs(collection(db, 'proyectos'));
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+}
+
+/**
+ * Lee todos los sitios CMS desde Cloud Firestore (colección `cms_sites`).
+ */
+export async function fetchCmsSitesFromCloud() {
+  await ensureAuth();
+  const snap = await getDocs(collection(db, 'cms_sites'));
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
 }
