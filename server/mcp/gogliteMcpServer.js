@@ -36,8 +36,17 @@ import {
 } from '../services/agencySettingsStorage.js';
 import { 
   hasLocalLeadsFile,
-  getLeads
+  getLeads,
+  getLeadsWithSourceAsync
 } from '../services/storage.js';
+import {
+  fetchAppStateFromCloud
+} from '../services/cloudSync.js';
+import {
+  findProjectByIdentifier,
+  buildProjectDevStatus,
+  buildQaChecklistStatus
+} from '../services/projectReadHelpers.js';
 import { logSecurityEvent } from '../services/auditLogger.js';
 
 const READ_ONLY_MCP_TOOLS = [
@@ -46,9 +55,13 @@ const READ_ONLY_MCP_TOOLS = [
   'get_lead_details',
   'get_pipeline_leads',
   'get_service_catalog',
+  'list_budgets',
   'get_budget_details',
+  'list_projects',
+  'get_project_dev_status',
   'get_project_prd',
   'run_qa_audit',
+  'get_qa_checklist',
   'list_cms_sites',
   'get_agency_branding'
 ];
@@ -391,6 +404,25 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
         },
       },
       {
+        name: 'list_budgets',
+        description: 'Lista los presupuestos y propuestas comerciales registradas (id, código, cliente, estado, total) como compañera de descubrimiento de get_budget_details.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            status: {
+              type: 'string',
+              description: 'Filtro opcional por estado (ALL, borrador, enviado, sin_abrir, visto, aceptado, aprobado, rechazado)',
+              default: 'ALL',
+            },
+            includeDeleted: {
+              type: 'boolean',
+              description: 'Si es true incluye presupuestos marcados como eliminados (por defecto false)',
+              default: false,
+            },
+          },
+        },
+      },
+      {
         name: 'get_budget_details',
         description: 'Consulta el detalle, desglose y estado de un presupuesto comercial específico.',
         inputSchema: {
@@ -481,6 +513,39 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 
       // 4. DESARROLLO Y PRD (FASE 4)
       {
+        name: 'list_projects',
+        description: 'Lista los proyectos de desarrollo activos (id, nombre, lead del CRM vinculado, fase actual y progreso).',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            status: {
+              type: 'string',
+              description: 'Filtro opcional por estado del proyecto (ej. ALL, contrato_pendiente, en_desarrollo, entregado)',
+              default: 'ALL',
+            },
+            includeDeleted: {
+              type: 'boolean',
+              description: 'Si es true incluye proyectos marcados como eliminados (por defecto false)',
+              default: false,
+            },
+          },
+        },
+      },
+      {
+        name: 'get_project_dev_status',
+        description: 'Consulta el estado de desarrollo completo de un proyecto: las 12 fases del Playbook con columna del tablero sprint (backlog, desarrollo, staging, completado), horas registradas, existencia de PRD y repositorio/URLs registradas.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            projectId: {
+              type: 'string',
+              description: 'ID, código, leadId o nombre parcial del proyecto',
+            },
+          },
+          required: ['projectId'],
+        },
+      },
+      {
         name: 'generate_project_prd',
         description: 'Crea o actualiza el Documento de Requerimientos de Producto (PRD) de un proyecto aprobado (historias de usuario, alcance y arquitectura).',
         inputSchema: {
@@ -528,6 +593,26 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
       },
 
       // 5. CONTROL DE CALIDAD Y QA (FASE 5)
+      {
+        name: 'get_qa_checklist',
+        description: 'Lee el estado real del checklist de control de calidad de pre-entrega (48 ítems del módulo 5) para un proyecto desde los almacenes persistidos por la plataforma.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            projectId: {
+              type: 'string',
+              description: 'ID, código, leadId o nombre parcial del proyecto',
+            },
+            filter: {
+              type: 'string',
+              description: 'Filtro opcional de ítems: ALL, APROBADO, PENDIENTE, NO_APLICA, CRITICOS',
+              enum: ['ALL', 'APROBADO', 'PENDIENTE', 'NO_APLICA', 'CRITICOS'],
+              default: 'ALL',
+            },
+          },
+          required: ['projectId'],
+        },
+      },
       {
         name: 'run_qa_audit',
         description: 'Ejecuta una auditoría de control de calidad sobre la URL de un sitio web antes de su entrega al cliente.',
@@ -691,9 +776,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const countryFilter = args.country || 'ALL';
       const limit = Number(args.limit) || 10;
 
-      const leadsPool = hasLocalLeadsFile() ? getLeads() : [];
+      const { leads: leadsPool, fuenteDisponible: prospeccionDisponible, fuente: fuenteProspeccion } = await getLeadsWithSourceAsync();
       const crmPool = await getCrmLeadsAsync();
-      const combined = [...leadsPool, ...crmPool];
+      const combined = [
+        ...leadsPool.map(l => ({ ...l, _origen: 'prospeccion' })),
+        ...crmPool.map(l => ({ ...l, _origen: 'crm' }))
+      ];
 
       const matches = combined.filter(l => {
         const text = `${l.empresa || l.nombreEmpresa || ''} ${l.contacto || l.responsable || ''} ${l.rubro || ''} ${l.actividad || ''} ${l.ubicacion || ''} ${l.dominio || ''}`.toLowerCase();
@@ -708,7 +796,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           type: 'text',
           text: JSON.stringify({
             totalEncontrados: matches.length,
-            fuenteProspeccionDisponible: hasLocalLeadsFile(),
+            fuenteProspeccionDisponible: prospeccionDisponible,
+            fuenteProspeccion,
             leads: matches.map(m => ({
               id: m.id,
               empresa: m.empresa || m.nombreEmpresa,
@@ -716,7 +805,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
               telefono: m.telefono,
               pais: m.pais || 'SV',
               web: m.dominio || m.web,
-              etapa: m.etapa || m.estado || 'nuevo'
+              etapa: m.etapa || m.estado || 'nuevo',
+              origen: m._origen
             }))
           }, null, 2)
         }]
@@ -1152,6 +1242,40 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       };
     }
 
+    if (name === 'list_budgets') {
+      const presupuestos = await getPresupuestosAsync();
+      const statusFilter = (args.status || 'ALL').toLowerCase();
+      const includeDeleted = Boolean(args.includeDeleted);
+
+      const filtered = presupuestos.filter(p => {
+        if (!p) return false;
+        const isDeleted = p.deleted === true || (p.estado || '').toLowerCase() === 'eliminado';
+        if (!includeDeleted && isDeleted) return false;
+        if (statusFilter !== 'all' && (p.estado || '').toLowerCase() !== statusFilter) return false;
+        return true;
+      });
+
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            total: filtered.length,
+            presupuestos: filtered.map(p => ({
+              id: p.id,
+              codigo: p.codigo || null,
+              cliente: p.cliente?.empresa || p.cliente?.nombre || 'Sin cliente',
+              contacto: p.cliente?.nombre || null,
+              estado: p.estado || 'borrador',
+              total: Number(p.inversion?.precioTotal ?? p.total ?? 0),
+              moneda: p.moneda || 'USD',
+              fecha: p.fecha || null,
+              leadId: p.leadId || p.cliente?.leadId || null
+            }))
+          }, null, 2)
+        }]
+      };
+    }
+
     if (name === 'get_budget_details') {
       const presupuestos = await getPresupuestosAsync();
       const prop = presupuestos.find(p => p.id === args.budgetId || p.codigo === args.budgetId);
@@ -1269,6 +1393,89 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // ----------------------------------------------------
     // 4. DESARROLLO Y PRD
     // ----------------------------------------------------
+    if (name === 'list_projects') {
+      const proyectos = await getProyectosAsync();
+      const statusFilter = (args.status || 'ALL').toLowerCase();
+      const includeDeleted = Boolean(args.includeDeleted);
+
+      let sprintTasksMap = null;
+      try {
+        sprintTasksMap = await fetchAppStateFromCloud('sprint_tasks_by_project');
+      } catch {
+        // Fallback silencioso si app_state no está accesible
+      }
+
+      const filtered = proyectos.filter(p => {
+        if (!p) return false;
+        const isDeleted = p.deleted === true || (p.estado || '').toLowerCase() === 'eliminado' || p.hidden === true;
+        if (!includeDeleted && isDeleted) return false;
+        if (statusFilter !== 'all' && (p.estado || '').toLowerCase() !== statusFilter) return false;
+        return true;
+      });
+
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            total: filtered.length,
+            proyectos: filtered.map(p => {
+              const tasks = sprintTasksMap && Array.isArray(sprintTasksMap[p.id]) ? sprintTasksMap[p.id] : null;
+              let progreso = p.seguimiento?.porcentajeAvance;
+              if (progreso === undefined || progreso === null) {
+                if (tasks && tasks.length > 0) {
+                  const done = tasks.filter(t => t.columna === 'completado').length;
+                  progreso = Math.round((done / tasks.length) * 100);
+                } else {
+                  progreso = 0;
+                }
+              }
+              return {
+                id: p.id,
+                codigo: p.codigo || null,
+                nombre: p.nombre || p.cliente?.empresa || p.codigo || p.id,
+                cliente: p.cliente?.empresa || p.cliente?.nombre || null,
+                leadId: p.leadId || p.cliente?.leadId || null,
+                presupuestoId: p.presupuestoId || null,
+                estado: p.estado || 'en_progreso',
+                pais: p.pais || 'SV',
+                faseActual: p.faseActual ?? p.seguimiento?.faseActual ?? 1,
+                progreso,
+                fechaCreacion: p.fechaCreacion || null
+              };
+            })
+          }, null, 2)
+        }]
+      };
+    }
+
+    if (name === 'get_project_dev_status') {
+      const proyectos = await getProyectosAsync();
+      const proj = findProjectByIdentifier(proyectos, args.projectId);
+
+      if (!proj) {
+        return {
+          content: [{ type: 'text', text: `Proyecto con identificador "${args.projectId}" no encontrado.` }],
+          isError: true
+        };
+      }
+
+      const [sprintTasksMap, prdMap, repoVaultMap] = await Promise.all([
+        fetchAppStateFromCloud('sprint_tasks_by_project').catch(() => null),
+        fetchAppStateFromCloud('prd_by_project').catch(() => null),
+        fetchAppStateFromCloud('repo_vault_by_project').catch(() => null)
+      ]);
+
+      const devStatus = buildProjectDevStatus(proj, {
+        sprintTasksMap,
+        prdMap,
+        repoVaultMap
+      });
+
+      return {
+        content: [{ type: 'text', text: JSON.stringify(devStatus, null, 2) }]
+      };
+    }
+
     if (name === 'generate_project_prd') {
       const proyectos = await getProyectosAsync();
       const prdDoc = {
@@ -1326,6 +1533,28 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     // ----------------------------------------------------
     // 5. CONTROL DE CALIDAD Y QA
     // ----------------------------------------------------
+    if (name === 'get_qa_checklist') {
+      const proyectos = await getProyectosAsync();
+      const proj = findProjectByIdentifier(proyectos, args.projectId);
+
+      if (!proj) {
+        return {
+          content: [{ type: 'text', text: `Proyecto con identificador "${args.projectId}" no encontrado.` }],
+          isError: true
+        };
+      }
+
+      const appStateQa = await fetchAppStateFromCloud(`launch_qa_${proj.id}`).catch(() => null);
+      const qaStatus = buildQaChecklistStatus(proj, {
+        appStateQa,
+        filter: args.filter || 'ALL'
+      });
+
+      return {
+        content: [{ type: 'text', text: JSON.stringify(qaStatus, null, 2) }]
+      };
+    }
+
     if (name === 'run_qa_audit') {
       const targetUrl = args.url;
       const auditResult = {

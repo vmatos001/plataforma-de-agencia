@@ -297,3 +297,81 @@ export async function fetchCmsSitesFromCloud() {
   const snap = await getDocs(collection(db, 'cms_sites'));
   return snap.docs.map(d => ({ id: d.id, ...d.data() }));
 }
+
+/**
+ * Lee un documento de estado interno desde Cloud Firestore (colección `app_state`).
+ */
+export async function fetchAppStateDocFromCloud(docId) {
+  if (!docId) return { exists: false, id: null, module: null, payload: null, updatedAt: null };
+  await ensureAuth();
+  const cleanId = String(docId).trim();
+  const snap = await getDoc(doc(db, 'app_state', cleanId));
+  if (!snap.exists()) {
+    return { exists: false, id: cleanId, module: null, payload: null, updatedAt: null };
+  }
+  const data = snap.data() || {};
+  return {
+    exists: true,
+    id: snap.id,
+    module: data.module || null,
+    payload: data.payload ?? null,
+    updatedAt: data.updatedAt || null
+  };
+}
+
+/**
+ * Lee únicamente el payload de un documento en `app_state`.
+ */
+export async function fetchAppStateFromCloud(docId) {
+  const res = await fetchAppStateDocFromCloud(docId);
+  return res.exists ? res.payload : null;
+}
+
+/**
+ * Guarda o actualiza un documento de estado interno en Cloud Firestore (`app_state/{docId}`).
+ */
+export async function syncAppStateToCloud(docId, moduleName, payloadData, { strict = false } = {}) {
+  if (!docId || payloadData === undefined) return false;
+  const cleanId = String(docId).trim();
+  const record = sanitize({
+    id: cleanId,
+    module: String(moduleName || cleanId),
+    payload: payloadData,
+    updatedAt: new Date().toISOString()
+  });
+
+  try {
+    await ensureAuth();
+    await setDoc(doc(db, 'app_state', cleanId), record, { merge: true });
+    console.error(`[CloudSync] app_state/${cleanId} sincronizado con Cloud Firestore.`);
+    return true;
+  } catch (err) {
+    console.warn(`[CloudSync] Advertencia Firestore app_state/${cleanId}:`, err.message);
+    if (strict) {
+      throw new Error(`Error persistiendo app_state/${cleanId} en Cloud Firestore: ${err.message}`);
+    }
+    return false;
+  }
+}
+
+/**
+ * Sincroniza la base de leads de prospección hacia Cloud Firestore (`app_state/outbound_leads`),
+ * el mismo almacén utilizado por ProspectorModule.
+ */
+export async function syncProspeccionLeadsToCloud(leads, { strict = false } = {}) {
+  const list = Array.isArray(leads) ? leads : [];
+  return syncAppStateToCloud('outbound_leads', 'prospector', list, { strict });
+}
+
+/**
+ * Lee la base de leads de prospección desde Cloud Firestore (`app_state/outbound_leads`).
+ */
+export async function fetchProspeccionLeadsFromCloud() {
+  const res = await fetchAppStateDocFromCloud('outbound_leads');
+  const available = res.exists && Array.isArray(res.payload);
+  return {
+    available,
+    leads: available ? res.payload : [],
+    updatedAt: res.updatedAt
+  };
+}

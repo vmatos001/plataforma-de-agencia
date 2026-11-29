@@ -22,6 +22,10 @@ const searchesFile = path.join(dataDir, 'searches.json');
 const initialLeads = [];
 
 import { pool } from './db.js';
+import {
+  syncProspeccionLeadsToCloud,
+  fetchProspeccionLeadsFromCloud
+} from './cloudSync.js';
 
 export const hasLocalLeadsFile = () => fs.existsSync(leadsFile);
 
@@ -41,8 +45,40 @@ export const getLeads = () => {
   }
 };
 
+export const getLeadsWithSourceAsync = async () => {
+  if (hasLocalLeadsFile()) {
+    return {
+      leads: getLeads(),
+      fuenteDisponible: true,
+      fuente: 'local'
+    };
+  }
+  const cloudRes = await fetchProspeccionLeadsFromCloud();
+  return {
+    leads: cloudRes.leads,
+    fuenteDisponible: cloudRes.available,
+    fuente: cloudRes.available ? 'firestore:app_state/outbound_leads' : 'no_disponible'
+  };
+};
+
+export const getLeadsAsync = async () => {
+  const { leads } = await getLeadsWithSourceAsync();
+  return leads;
+};
+
 export const saveLeads = (leads) => {
-  fs.writeFileSync(leadsFile, JSON.stringify(leads, null, 2));
+  try {
+    fs.writeFileSync(leadsFile, JSON.stringify(leads, null, 2));
+  } catch (err) {
+    console.warn('[Leads Storage] Entorno Serverless/Read-only, persistiendo directo a la nube:', err.message);
+  }
+
+  // Sincronización continua hacia Cloud Firestore (app_state/outbound_leads)
+  if (Array.isArray(leads)) {
+    syncProspeccionLeadsToCloud(leads).catch(err => {
+      console.warn('[Prospeccion Sync] Error en background:', err.message);
+    });
+  }
 
   // Async background sync with Neon PostgreSQL
   if (pool) {
