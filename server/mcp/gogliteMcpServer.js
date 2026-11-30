@@ -47,6 +47,12 @@ import {
   buildProjectDevStatus,
   buildQaChecklistStatus
 } from '../services/projectReadHelpers.js';
+import {
+  getPlaybooksAsync,
+  getPlaybookBySlugAsync,
+  upsertPlaybookAsync,
+  setPlaybookActiveStatusAsync
+} from '../services/playbooksStorage.js';
 import { logSecurityEvent } from '../services/auditLogger.js';
 
 const READ_ONLY_MCP_TOOLS = [
@@ -63,7 +69,9 @@ const READ_ONLY_MCP_TOOLS = [
   'run_qa_audit',
   'get_qa_checklist',
   'list_cms_sites',
-  'get_agency_branding'
+  'get_agency_branding',
+  'list_agency_playbooks',
+  'get_agency_playbook'
 ];
 
 const ALL_MCP_TOOLS = [
@@ -77,7 +85,9 @@ const ALL_MCP_TOOLS = [
   'update_budget_status',
   'generate_project_prd',
   'update_qa_checklist',
-  'publish_cms_article'
+  'publish_cms_article',
+  'upsert_agency_playbook',
+  'archive_agency_playbook'
 ];
 
 export function createGogliteMcpServer({ transportMode = 'stdio', authenticatedAtTransport = false } = {}) {
@@ -86,7 +96,7 @@ export function createGogliteMcpServer({ transportMode = 'stdio', authenticatedA
   const server = new Server(
     {
       name: 'goglite-agency-mcp',
-      version: '2.1.0',
+      version: '2.2.0',
     },
     {
       capabilities: {
@@ -706,6 +716,119 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
         inputSchema: {
           type: 'object',
           properties: {},
+        },
+      },
+
+      // 8. PLAYBOOKS, MANUAL OPERATIVO & MEJORA CONTINUA (KAIZEN)
+      {
+        name: 'list_agency_playbooks',
+        description: 'Lista el catálogo ligero de playbooks, manuales de servicio (Web, SEO, Paid Media, Agentes IA) y reglas Kaizen almacenados en el CRM para alinear a cualquier agente sin saturar su contexto.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            categoria: {
+              type: 'string',
+              description: 'Filtro opcional por categoría (ALL, kaizen, operaciones, comercial, desarrollo, seo, paid_media, ia_agentes, seguridad)',
+              default: 'ALL',
+            },
+            servicio: {
+              type: 'string',
+              description: 'Filtro opcional por línea de servicio (ej. "Paid Media", "SEO", "Desarrollo Web", "General")',
+            },
+            soloObligatorios: {
+              type: 'boolean',
+              description: 'Si es true devuelve únicamente las reglas y manuales marcados como obligatorios',
+              default: false,
+            },
+            incluirArchivados: {
+              type: 'boolean',
+              description: 'Si es true incluye playbooks archivados (por defecto false)',
+              default: false,
+            },
+          },
+        },
+      },
+      {
+        name: 'get_agency_playbook',
+        description: 'Lee el contenido Markdown completo de un playbook o manual de servicio por slug (o pasa slug="ALL_MANDATORY" para obtener en una sola llamada todas las reglas obligatorias activas de Goglite).',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            slug: {
+              type: 'string',
+              description: 'Slug del playbook (ej. "reglas-kaizen-obligatorias", "manual-operativo-gerente-goglite") o "ALL_MANDATORY" para leer todas las reglas obligatorias',
+            },
+          },
+          required: ['slug'],
+        },
+      },
+      {
+        name: 'upsert_agency_playbook',
+        description: 'Crea o actualiza un playbook, manual de nuevo servicio (ej. Paid Media, SEO Mensual) o regla Kaizen en el CRM con versionado automático en Cloud Firestore.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            slug: {
+              type: 'string',
+              description: 'Identificador único kebab-case (opcional si es nuevo; se genera desde el título)',
+            },
+            titulo: {
+              type: 'string',
+              description: 'Título claro del playbook o regla',
+            },
+            categoria: {
+              type: 'string',
+              enum: ['kaizen', 'operaciones', 'comercial', 'desarrollo', 'seo', 'paid_media', 'ia_agentes', 'seguridad'],
+              description: 'Categoría operativa del documento',
+            },
+            servicio: {
+              type: 'string',
+              description: 'Línea de servicio asociada (ej. "General", "Desarrollo Web", "SEO Local & GEO", "Paid Media (Ads)", "Agentes IA & WhatsApp")',
+            },
+            resumen: {
+              type: 'string',
+              description: 'Resumen ejecutivo breve de 1-2 líneas para el índice',
+            },
+            contenidoMarkdown: {
+              type: 'string',
+              description: 'Contenido completo en formato Markdown (NUNCA incluir contraseñas ni claves en texto plano)',
+            },
+            obligatorio: {
+              type: 'boolean',
+              description: 'Marca si el documento debe ser leído obligatoriamente por todo agente al iniciar tareas',
+              default: false,
+            },
+            tags: {
+              type: 'array',
+              items: { type: 'string' },
+              description: 'Etiquetas de búsqueda',
+            },
+            origen: {
+              type: 'string',
+              description: 'Origen del documento (crm, segundo_cerebro, kaizen_proyecto)',
+              default: 'crm',
+            },
+          },
+          required: ['titulo', 'contenidoMarkdown'],
+        },
+      },
+      {
+        name: 'archive_agency_playbook',
+        description: 'Archiva o reactiva un playbook del manual operativo sin eliminar su historial.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            slug: {
+              type: 'string',
+              description: 'Slug del playbook a archivar o reactivar',
+            },
+            activo: {
+              type: 'boolean',
+              description: 'false para archivar (por defecto), true para reactivar',
+              default: false,
+            },
+          },
+          required: ['slug'],
         },
       },
     ],
@@ -1679,6 +1802,124 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
       return {
         content: [{ type: 'text', text: JSON.stringify(branding, null, 2) }]
+      };
+    }
+
+    // ----------------------------------------------------
+    // 8. PLAYBOOKS, MANUAL OPERATIVO & MEJORA CONTINUA (KAIZEN)
+    // ----------------------------------------------------
+    if (name === 'list_agency_playbooks') {
+      const includeArchived = Boolean(args.incluirArchivados);
+      const { playbooks, source, updatedAt } = await getPlaybooksAsync({ includeArchived });
+
+      let list = playbooks;
+      if (args.categoria && String(args.categoria).toUpperCase() !== 'ALL') {
+        const cat = String(args.categoria).toLowerCase().trim();
+        list = list.filter(p => String(p.categoria || '').toLowerCase() === cat);
+      }
+      if (args.servicio && String(args.servicio).trim()) {
+        const srv = String(args.servicio).toLowerCase().trim();
+        list = list.filter(p => String(p.servicio || '').toLowerCase().includes(srv));
+      }
+      if (args.soloObligatorios) {
+        list = list.filter(p => Boolean(p.obligatorio));
+      }
+
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            total: list.length,
+            fuente: source,
+            ultimaActualizacion: updatedAt,
+            playbooks: list.map(p => ({
+              slug: p.slug,
+              titulo: p.titulo,
+              categoria: p.categoria,
+              servicio: p.servicio || 'General',
+              resumen: p.resumen || '',
+              obligatorio: Boolean(p.obligatorio),
+              activo: p.activo !== false,
+              version: p.version || 1,
+              origen: p.origen || 'crm',
+              tags: p.tags || [],
+              actualizadoEn: p.actualizadoEn || null
+            }))
+          }, null, 2)
+        }]
+      };
+    }
+
+    if (name === 'get_agency_playbook') {
+      const slugArg = String(args.slug || '').trim();
+      if (slugArg.toUpperCase() === 'ALL_MANDATORY') {
+        const { playbooks } = await getPlaybooksAsync({ includeArchived: false });
+        const mandatory = playbooks.filter(p => Boolean(p.obligatorio));
+        return {
+          content: [{
+            type: 'text',
+            text: JSON.stringify({
+              totalObligatorios: mandatory.length,
+              playbooks: mandatory
+            }, null, 2)
+          }]
+        };
+      }
+
+      const found = await getPlaybookBySlugAsync(slugArg);
+      if (!found) {
+        return {
+          content: [{ type: 'text', text: `No se encontró el playbook "${slugArg}". Usa list_agency_playbooks para ver los slugs disponibles.` }],
+          isError: true
+        };
+      }
+
+      return {
+        content: [{ type: 'text', text: JSON.stringify(found, null, 2) }]
+      };
+    }
+
+    if (name === 'upsert_agency_playbook') {
+      const res = await upsertPlaybookAsync({
+        slug: args.slug,
+        titulo: args.titulo,
+        categoria: args.categoria || 'operaciones',
+        servicio: args.servicio || 'General',
+        resumen: args.resumen || '',
+        contenidoMarkdown: args.contenidoMarkdown || '',
+        obligatorio: Boolean(args.obligatorio),
+        tags: Array.isArray(args.tags) ? args.tags : [],
+        origen: args.origen || 'crm',
+        actualizadoPor: 'Agente IA (MCP)'
+      });
+
+      return {
+        content: [{
+          type: 'text',
+          text: `✅ Playbook ${res.action === 'created' ? 'creado' : 'actualizado'} en el CRM (Cloud Firestore):\n` +
+                `• Slug: ${res.playbook.slug}\n` +
+                `• Título: ${res.playbook.titulo}\n` +
+                `• Categoría: ${res.playbook.categoria} | Servicio: ${res.playbook.servicio}\n` +
+                `• Obligatorio: ${res.playbook.obligatorio ? 'SÍ' : 'NO'} | Versión: v${res.playbook.version}\n` +
+                `• Total en Manual Operativo: ${res.totalPlaybooks}`
+        }]
+      };
+    }
+
+    if (name === 'archive_agency_playbook') {
+      const activo = Boolean(args.activo);
+      const updated = await setPlaybookActiveStatusAsync(args.slug, activo, 'Agente IA (MCP)');
+      if (!updated) {
+        return {
+          content: [{ type: 'text', text: `No se encontró el playbook "${args.slug}".` }],
+          isError: true
+        };
+      }
+      return {
+        content: [{
+          type: 'text',
+          text: `✅ Playbook "${updated.titulo}" (${updated.slug}) marcado como ${activo ? 'ACTIVO' : 'ARCHIVADO'}.`
+        }]
       };
     }
 

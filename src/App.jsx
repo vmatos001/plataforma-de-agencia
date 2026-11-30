@@ -18,7 +18,8 @@ import {
   Globe,
   ShieldCheck,
   LogOut,
-  AlertCircle
+  AlertCircle,
+  BookOpen
 } from 'lucide-react';
 import AgencyWhiteLabelSettingsModal from './components/AgencyWhiteLabelSettingsModal';
 import { DEFAULT_AGENCY_BRANDING } from './constants/defaultAgencyBranding';
@@ -43,6 +44,7 @@ const CentroDesarrolloPrdModule = lazy(() => import('./components/CentroDesarrol
 const PublicClientPortal = lazy(() => import('./components/PublicClientPortal'));
 const ClientCmsPortal = lazy(() => import('./components/ClientCmsPortal'));
 const ProspectorModule = lazy(() => import('./components/ProspectorModule'));
+const PlaybooksReglasModule = lazy(() => import('./components/PlaybooksReglasModule'));
 
 function ModuleLoadingFallback({ label = 'Cargando módulo...' }) {
   return (
@@ -802,6 +804,22 @@ export default function App() {
                 </div>
               </button>
 
+              {/* Manual Operativo & Playbooks Kaizen */}
+              <button
+                onClick={() => setActiveModule('playbooks_manual')}
+                title="Manual Operativo, Playbooks & Kaizen"
+                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center p-2' : 'justify-between px-2.5 py-1.5'} rounded-lg text-xs font-semibold transition-all relative ${
+                  activeModule === 'playbooks_manual'
+                    ? 'bg-orange-600/20 text-orange-400 border border-orange-500/30'
+                    : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <BookOpen className="w-3.5 h-3.5" />
+                  {!isSidebarCollapsed && <span>Manual & Playbooks</span>}
+                </div>
+              </button>
+
               {/* Rentabilidad & P&L */}
               <button
                 onClick={() => setActiveModule('gestion_rentabilidad')}
@@ -958,6 +976,8 @@ export default function App() {
                   setActiveModule('gestion_rentabilidad');
                 }}
               />
+            ) : activeModule === 'playbooks_manual' ? (
+              <PlaybooksReglasModule currentUser={currentUser} />
             ) : activeModule === 'gestion_rentabilidad' ? (
               currentUser?.rol !== 'admin' ? (
                 <div className="p-8 max-w-2xl mx-auto my-12 text-center rounded-2xl bg-[#0f1422] border border-slate-800 space-y-4 shadow-2xl">
