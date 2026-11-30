@@ -244,6 +244,46 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
   const [activeTab, setActiveTab] = useState(1); // 1: Propuesta, 2: Contrato/Anticipo, 3: Insumos, 4: Liquidación/Accesos, 5: Garantía/CMS
   const [notification, setNotification] = useState(null);
   const [copiedBank, setCopiedBank] = useState(null);
+  const [savingOnboarding, setSavingOnboarding] = useState(false);
+  const [onboardingForm, setOnboardingForm] = useState({
+    telefonoOficial: '',
+    correoDestino: '',
+    usaAreaServicio: false,
+    direccionFisica: '',
+    dominioDeseado: '',
+    estadoDominio: 'goglite_registra', // 'goglite_registra' | 'cliente_tiene'
+    idiomas: ['Español'],
+    serviciosClave: '',
+    sinRedesAun: false,
+    instagram: '',
+    facebook: '',
+    googleMaps: '',
+    otrasPlataformas: ''
+  });
+
+  useEffect(() => {
+    if (!data) return;
+    const saved =
+      data?.proyecto?.onboarding?.fichaKaizen ||
+      data?.portalConfig?.fichaOnboardingKaizen ||
+      null;
+    setOnboardingForm(prev => ({
+      ...prev,
+      telefonoOficial: saved?.telefonoOficial ?? data?.lead?.telefono ?? prev.telefonoOficial,
+      correoDestino: saved?.correoDestino ?? data?.lead?.email ?? prev.correoDestino,
+      usaAreaServicio: Boolean(saved?.usaAreaServicio),
+      direccionFisica: saved?.direccionFisica ?? '',
+      dominioDeseado: saved?.dominioDeseado ?? data?.lead?.dominio ?? '',
+      estadoDominio: saved?.estadoDominio || 'goglite_registra',
+      idiomas: Array.isArray(saved?.idiomas) && saved.idiomas.length > 0 ? saved.idiomas : ['Español'],
+      serviciosClave: saved?.serviciosClave ?? '',
+      sinRedesAun: Boolean(saved?.sinRedesAun),
+      instagram: saved?.instagram ?? '',
+      facebook: saved?.facebook ?? '',
+      googleMaps: saved?.googleMaps ?? '',
+      otrasPlataformas: saved?.otrasPlataformas ?? ''
+    }));
+  }, [data?.lead?.id, data?.proyecto?.id, data?.portalConfig?.fichaOnboardingKaizen?.actualizadoEn]);
 
   // Agency White-Label Branding State
   const [agencyBranding, setAgencyBranding] = useState(() => {
@@ -2118,6 +2158,62 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
     showNotification('Insumo eliminado del proyecto.');
   };
 
+  const handleGuardarFichaOnboarding = async ({ silent = false } = {}) => {
+    setSavingOnboarding(true);
+    const nowIso = new Date().toISOString();
+    const fichaPayload = {
+      ...onboardingForm,
+      telefonoOficial: String(onboardingForm.telefonoOficial || '').trim(),
+      correoDestino: String(onboardingForm.correoDestino || '').trim(),
+      direccionFisica: onboardingForm.usaAreaServicio ? '' : String(onboardingForm.direccionFisica || '').trim(),
+      dominioDeseado: String(onboardingForm.dominioDeseado || '').trim(),
+      serviciosClave: String(onboardingForm.serviciosClave || '').trim(),
+      instagram: onboardingForm.sinRedesAun ? '' : String(onboardingForm.instagram || '').trim(),
+      facebook: onboardingForm.sinRedesAun ? '' : String(onboardingForm.facebook || '').trim(),
+      googleMaps: onboardingForm.sinRedesAun ? '' : String(onboardingForm.googleMaps || '').trim(),
+      otrasPlataformas: onboardingForm.sinRedesAun ? '' : String(onboardingForm.otrasPlataformas || '').trim(),
+      actualizadoEn: nowIso
+    };
+
+    try {
+      const storedProjs = await getProyectosCloud();
+      const leadEmp = (data?.lead?.empresa || '').toLowerCase().trim();
+      const idx = storedProjs.findIndex(p =>
+        (data?.proyecto && p.id === data.proyecto.id) ||
+        (data?.presupuesto && (p.presupuestoId === data.presupuesto.id || p.presupuestoCodigo === data.presupuesto.codigo)) ||
+        (leadEmp && p.cliente?.empresa && p.cliente.empresa.toLowerCase().trim() === leadEmp)
+      );
+      if (idx !== -1) {
+        storedProjs[idx] = {
+          ...storedProjs[idx],
+          onboarding: {
+            ...(storedProjs[idx].onboarding || {}),
+            fichaKaizen: fichaPayload
+          }
+        };
+        saveProyectoCloud(storedProjs[idx]).catch(() => {});
+        window.dispatchEvent(new CustomEvent('goglite_proyectos_synced', { detail: { proyectos: storedProjs } }));
+      }
+
+      await savePortalUpdates({
+        fichaOnboardingKaizen: fichaPayload
+      });
+
+      if (!silent) {
+        showNotification('✓ Ficha Rápida de Onboarding guardada en la nube (SSOT).');
+      }
+      return fichaPayload;
+    } catch (e) {
+      console.warn('Error guardando ficha onboarding Kaizen:', e);
+      if (!silent) {
+        showNotification('⚠️ No se pudo guardar la ficha en este momento. Intenta nuevamente.');
+      }
+      return null;
+    } finally {
+      setSavingOnboarding(false);
+    }
+  };
+
   const handleConfirmarSubidaInsumosCliente = async () => {
     const nowFecha = new Date().toLocaleDateString('es-ES', { day: '2-digit', month: 'short', year: 'numeric' });
     const nowHora = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
@@ -2136,6 +2232,10 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
           ...storedProjs[idx],
           onboarding: {
             ...(storedProjs[idx].onboarding || {}),
+            fichaKaizen: {
+              ...onboardingForm,
+              actualizadoEn: new Date().toISOString()
+            },
             clienteConfirmoInsumos: true,
             fechaConfirmacionCliente: fullTimestamp,
             estadoInsumos: 'pendiente_validacion_agencia'
@@ -2149,6 +2249,10 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
     }
 
     await savePortalUpdates({
+      fichaOnboardingKaizen: {
+        ...onboardingForm,
+        actualizadoEn: new Date().toISOString()
+      },
       clienteConfirmoInsumos: true,
       fechaConfirmacionClienteInsumos: fullTimestamp,
       fase3InsumosCompletos: false // Regla: el cliente confirma subida, pero NO activa el reloj de 10 días hasta que la agencia valide
@@ -4325,10 +4429,10 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
                   <div className="p-4 rounded-xl bg-[#111726] border border-slate-800 hover:border-slate-700 transition-colors space-y-2">
                     <div className="flex items-center gap-2 text-sky-400">
                       <span className="text-lg">📸</span>
-                      <span className="font-bold text-white text-xs">2. Fotos en Alta Calidad</span>
+                      <span className="font-bold text-white text-xs">2. Fotos Seleccionadas</span>
                     </div>
                     <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Fotografías reales del establecimiento, consultorios, productos, equipo o trabajos. Evitar capturas borrosas de pantalla.
+                      Sube tus <strong className="text-slate-200">20 a 25 mejores fotos</strong> reales (establecimiento, flota, servicios o trabajos). Evitar capturas borrosas o carpetas con 80+ fotos sin filtrar.
                     </p>
                   </div>
 
@@ -4338,19 +4442,237 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
                       <span className="font-bold text-white text-xs">3. Textos & Servicios</span>
                     </div>
                     <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Documento Word o PDF con la lista de servicios, precios o catálogo, historia, testimonios y números de contacto WhatsApp.
+                      Completa la <strong className="text-slate-200">Ficha Rápida de abajo</strong> (3 min) o sube tu menú/catálogo PDF si ya lo tienes armado.
                     </p>
                   </div>
 
                   <div className="p-4 rounded-xl bg-[#111726] border border-slate-800 hover:border-slate-700 transition-colors space-y-2">
                     <div className="flex items-center gap-2 text-emerald-400">
                       <span className="text-lg">🔑</span>
-                      <span className="font-bold text-white text-xs">4. Accesos & Dominio</span>
+                      <span className="font-bold text-white text-xs">4. Dominio & Enlaces</span>
                     </div>
                     <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Credenciales o proveedor de tu dominio actual (GoDaddy, Namecheap, Cloudflare, etc.) para el despliegue y lanzamiento.
+                      Indica tu dominio deseado y enlaces existentes en la ficha. <strong className="text-slate-200">No subas contraseñas</strong> en documentos sueltos; si se requiere acceso, se coordina de forma segura.
                     </p>
                   </div>
+                </div>
+              </div>
+
+              {/* FICHA RÁPIDA DE ONBOARDING (6 CAMPOS KAIZEN - SSOT) */}
+              <div className="p-5 sm:p-6 rounded-2xl bg-[#0a0f1c] border border-orange-500/30 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] font-mono uppercase bg-orange-500/15 text-orange-300 border border-orange-500/30 px-2 py-0.5 rounded-full font-bold">
+                        Gate 1 · 3 Minutos desde tu Celular
+                      </span>
+                      {data?.portalConfig?.fichaOnboardingKaizen?.actualizadoEn && (
+                        <span className="text-[10px] font-mono text-emerald-400">
+                          ✓ Guardada en Cloud
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-sm sm:text-base font-bold text-white mt-1">
+                      📋 Ficha Rápida de Onboarding (Datos Oficiales de tu Web)
+                    </h3>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Estos 6 datos evitan retrasos en correo, WhatsApp y Google Maps. Si algo aún no lo tienes, déjalo en blanco o marca la casilla opcional.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {/* 1. Teléfono Oficial Único */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-200 mb-1">
+                      1. Teléfono Oficial Único (WhatsApp y Llamadas) *
+                    </label>
+                    <input
+                      type="text"
+                      value={onboardingForm.telefonoOficial}
+                      onChange={(e) => setOnboardingForm(f => ({ ...f, telefonoOficial: e.target.value }))}
+                      placeholder="Ej. +1 809 555-1234 / +503 7000-0000"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#111726] border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-orange-500"
+                    />
+                  </div>
+
+                  {/* 2. Correo Destino Definitivo */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-200 mb-1">
+                      2. Correo Destino Definitivo (para info@tudominio) *
+                    </label>
+                    <input
+                      type="email"
+                      value={onboardingForm.correoDestino}
+                      onChange={(e) => setOnboardingForm(f => ({ ...f, correoDestino: e.target.value }))}
+                      placeholder="Ej. tunegocio@gmail.com (donde recibirás leads)"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#111726] border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-orange-500"
+                    />
+                  </div>
+
+                  {/* 3. Ubicación / Google Business Profile */}
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold text-slate-200">
+                      3. Ubicación (Google Business Profile)
+                    </label>
+                    <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={onboardingForm.usaAreaServicio}
+                        onChange={(e) => setOnboardingForm(f => ({ ...f, usaAreaServicio: e.target.checked }))}
+                        className="accent-orange-500"
+                      />
+                      <span>Opero por área de servicio (sin local físico abierto al público)</span>
+                    </label>
+                    {!onboardingForm.usaAreaServicio && (
+                      <input
+                        type="text"
+                        value={onboardingForm.direccionFisica}
+                        onChange={(e) => setOnboardingForm(f => ({ ...f, direccionFisica: e.target.value }))}
+                        placeholder="Dirección física exacta (calle, sector, ciudad)"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#111726] border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-orange-500"
+                      />
+                    )}
+                  </div>
+
+                  {/* 4. Dominio Web */}
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold text-slate-200">
+                      4. Dominio Web Preferido o Actual
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={onboardingForm.dominioDeseado}
+                        onChange={(e) => setOnboardingForm(f => ({ ...f, dominioDeseado: e.target.value }))}
+                        placeholder="Ej. minombrecomercial.com"
+                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#111726] border border-slate-700 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-orange-500"
+                      />
+                      <select
+                        value={onboardingForm.estadoDominio}
+                        onChange={(e) => setOnboardingForm(f => ({ ...f, estadoDominio: e.target.value }))}
+                        className="px-2.5 py-2.5 rounded-xl bg-[#111726] border border-slate-700 text-[11px] text-slate-200 focus:outline-none focus:border-orange-500"
+                      >
+                        <option value="goglite_registra">Goglite lo registra</option>
+                        <option value="cliente_tiene">Ya lo tengo</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 5. Idiomas y Servicios Clave */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-semibold text-slate-200 mr-1">5. Idiomas contratados:</span>
+                    {['Español', 'Inglés', 'Francés'].map(lang => {
+                      const active = (onboardingForm.idiomas || []).includes(lang);
+                      return (
+                        <button
+                          key={lang}
+                          type="button"
+                          onClick={() => {
+                            setOnboardingForm(f => {
+                              const current = Array.isArray(f.idiomas) ? f.idiomas : ['Español'];
+                              const next = current.includes(lang)
+                                ? current.filter(x => x !== lang)
+                                : [...current, lang];
+                              return { ...f, idiomas: next.length > 0 ? next : ['Español'] };
+                            });
+                          }}
+                          className={`px-3 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-orange-500/20 border-orange-500/50 text-orange-300'
+                              : 'bg-[#111726] border-slate-800 text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {active ? '✓ ' : ''}{lang}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">
+                      Resumen rápido de servicios principales, horarios o precios clave (opcional si ya lo subiste en Drive):
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={onboardingForm.serviciosClave}
+                      onChange={(e) => setOnboardingForm(f => ({ ...f, serviciosClave: e.target.value }))}
+                      placeholder="Ej. Traslados aeropuerto PUJ desde $35, Excursión Isla Saona $75, horario 24/7..."
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#111726] border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-orange-500"
+                    />
+                  </div>
+                </div>
+
+                {/* 6. Redes Sociales & OTAs Existentes */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-slate-200">
+                      6. Enlaces a Redes Sociales / Plataformas Existentes (opcional)
+                    </label>
+                    <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={onboardingForm.sinRedesAun}
+                        onChange={(e) => setOnboardingForm(f => ({ ...f, sinRedesAun: e.target.checked }))}
+                        className="accent-orange-500"
+                      />
+                      <span>Aún no tengo redes/plataformas activas</span>
+                    </label>
+                  </div>
+
+                  {!onboardingForm.sinRedesAun && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        value={onboardingForm.instagram}
+                        onChange={(e) => setOnboardingForm(f => ({ ...f, instagram: e.target.value }))}
+                        placeholder="Instagram (@usuario o enlace)"
+                        className="px-3 py-2 rounded-xl bg-[#111726] border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-orange-500"
+                      />
+                      <input
+                        type="text"
+                        value={onboardingForm.facebook}
+                        onChange={(e) => setOnboardingForm(f => ({ ...f, facebook: e.target.value }))}
+                        placeholder="Facebook (enlace de página)"
+                        className="px-3 py-2 rounded-xl bg-[#111726] border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-orange-500"
+                      />
+                      <input
+                        type="text"
+                        value={onboardingForm.googleMaps}
+                        onChange={(e) => setOnboardingForm(f => ({ ...f, googleMaps: e.target.value }))}
+                        placeholder="Enlace de Google Maps (si ya existe)"
+                        className="px-3 py-2 rounded-xl bg-[#111726] border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-orange-500"
+                      />
+                      <input
+                        type="text"
+                        value={onboardingForm.otrasPlataformas}
+                        onChange={(e) => setOnboardingForm(f => ({ ...f, otrasPlataformas: e.target.value }))}
+                        placeholder="Airbnb, Booking, TripAdvisor, TikTok (si ya existen)"
+                        className="px-3 py-2 rounded-xl bg-[#111726] border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-orange-500"
+                      />
+                    </div>
+                  )}
+
+                  <p className="text-[11px] text-slate-400">
+                    ℹ️ El desarrollo web incluye enlazar tus perfiles existentes. La creación o verificación legal (KYC/2FA) de cuentas externas como Airbnb, Booking, PayPal o TikTok se gestiona en paralelo y no retrasa la entrega de tu sitio web.
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-800/80">
+                  <span className="text-[11px] text-slate-400">
+                    Puedes guardar tus avances aquí en cualquier momento antes de confirmar la subida en Drive.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleGuardarFichaOnboarding({ silent: false })}
+                    disabled={savingOnboarding}
+                    className="px-4 py-2 rounded-xl bg-orange-600/20 hover:bg-orange-600/30 border border-orange-500/40 text-orange-300 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>{savingOnboarding ? 'Guardando Ficha...' : 'Guardar Ficha de Onboarding'}</span>
+                  </button>
                 </div>
               </div>
 
