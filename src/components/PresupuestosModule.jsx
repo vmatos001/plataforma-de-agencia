@@ -45,10 +45,18 @@ import {
 import { apiFetch } from '../services/apiClient';
 import { DEFAULT_AGENCY_BRANDING, getAgencyContactForCountry } from '../constants/defaultAgencyBranding';
 import { DEFAULT_SERVICES } from './AgencyWhiteLabelSettingsModal';
+import {
+  formatMarketPriceRange,
+  computeInvestmentBreakdown,
+  isAddonModule,
+  RichProposalText,
+  renderInlineBold
+} from '../utils/proposalFormatting';
 
 const DEFAULT_VIP_TEMPLATE = {
   titulo: "PROPUESTA DE DESARROLLO DIGITAL VIP",
   subtitulo: "(SISTEMA INTEGRAL WEB, PLAN GOOGLE ADS, REPUTACIÓN LOCAL & CÓDIGOS QR)",
+  plazoEntrega: "10 a 15 Días Hábiles",
   vigenciaDias: 15,
   moneda: "USD",
   simboloMoneda: "$",
@@ -120,6 +128,8 @@ const DEFAULT_VIP_TEMPLATE = {
     anticipo: 125,
     contraEntrega: 125,
     beneficioExclusivo: "1 mes de soporte técnico, supervisión y acompañamiento gratuito tras el lanzamiento oficial.",
+    renovacionAnual: "",
+    formaPagoFlexible: "Pago único 100% o 50/50",
     revisiones: "Dos (2) rondas completas de ajustes de diseño y contenido.",
     requisitosInicio: "Logotipo, fotografías del negocio/servicios, número oficial de WhatsApp y datos de contacto."
   }
@@ -1332,11 +1342,27 @@ export default function PresupuestosModule({
                   </div>
 
                   <div className="pt-2 border-t border-slate-800">
-                    <div className="text-[11px] font-mono uppercase tracking-wider text-slate-400 font-bold mb-2">
-                      Bloques Fijos de Portada Goglite
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400 font-bold">
+                        Bloques Fijos de Portada Goglite
+                      </span>
+                      <span className="text-[9.5px] text-slate-500 font-mono">
+                        Soporta **negritas** y viñetas (- )
+                      </span>
                     </div>
 
                     <div className="space-y-2">
+                      <div>
+                        <label className="text-[10px] text-slate-500 block mb-0.5">Proyecto & Diagnóstico</label>
+                        <textarea
+                          rows="3"
+                          value={activePresupuesto.portada?.proyecto || ''}
+                          onChange={(e) => updatePropField('portada.proyecto', e.target.value)}
+                          placeholder="Resumen del proyecto. Usa **negritas** y líneas con - para viñetas."
+                          className="w-full bg-[#080b11] border border-slate-800 rounded-lg px-3 py-1.5 text-slate-300 focus:outline-none focus:border-orange-500 text-[11px]"
+                        />
+                      </div>
+
                       <div>
                         <label className="text-[10px] text-slate-500 block mb-0.5">Enfoque de Conversión / Urgencia</label>
                         <textarea
@@ -1375,12 +1401,17 @@ export default function PresupuestosModule({
               {editorTab === 'modulos' && (
                 <div className="space-y-3 text-xs">
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-mono uppercase text-slate-400 font-bold">
-                      Alcance & Entregables por Módulo
-                    </span>
+                    <div>
+                      <span className="text-[11px] font-mono uppercase text-slate-400 font-bold block">
+                        Alcance & Entregables por Módulo
+                      </span>
+                      <span className="text-[9.5px] text-slate-500 font-mono">
+                        Soporta **negritas** y viñetas (- ) · Marca "Opcional / Add-on" para desglose aparte
+                      </span>
+                    </div>
                     <button
                       onClick={addModulo}
-                      className="px-2.5 py-1 rounded-lg bg-orange-600/20 text-orange-400 hover:bg-orange-600/30 font-semibold flex items-center gap-1"
+                      className="px-2.5 py-1 rounded-lg bg-orange-600/20 text-orange-400 hover:bg-orange-600/30 font-semibold flex items-center gap-1 shrink-0"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Añadir Módulo</span>
@@ -1389,14 +1420,33 @@ export default function PresupuestosModule({
 
                   {activePresupuesto.modulos?.map((mod, idx) => (
                     <div key={mod.id || idx} className="p-3.5 rounded-xl bg-[#0e131d] border border-slate-800 space-y-2">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-[10px] font-mono font-bold text-orange-400">{mod.numero}</span>
-                        <button
-                          onClick={() => removeModulo(idx)}
-                          className="text-slate-500 hover:text-red-400 p-1"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <select
+                            value={mod.tipo || 'incluido'}
+                            onChange={(e) => updateModulo(idx, 'tipo', e.target.value)}
+                            className="bg-[#080b11] border border-slate-800 rounded px-2 py-0.5 text-[10px] font-mono text-slate-300 focus:outline-none focus:border-orange-500"
+                          >
+                            <option value="incluido">Incluido en Paquete</option>
+                            <option value="precio_cerrado">Precio Cerrado</option>
+                            <option value="opcional">Add-on Aparte</option>
+                          </select>
+                          <input
+                            type="number"
+                            value={mod.precio ?? 0}
+                            onChange={(e) => updateModulo(idx, 'precio', Number(e.target.value) || 0)}
+                            placeholder="$"
+                            title="Precio USD del módulo o add-on"
+                            className="w-16 bg-[#080b11] border border-slate-800 rounded px-2 py-0.5 text-[10px] font-mono text-slate-200 focus:outline-none focus:border-orange-500"
+                          />
+                          <button
+                            onClick={() => removeModulo(idx)}
+                            className="text-slate-500 hover:text-red-400 p-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
 
                       <input
@@ -1408,10 +1458,10 @@ export default function PresupuestosModule({
                       />
 
                       <textarea
-                        rows="2"
+                        rows="3"
                         value={mod.descripcion}
                         onChange={(e) => updateModulo(idx, 'descripcion', e.target.value)}
-                        placeholder="Especificaciones técnicas y detalles"
+                        placeholder="Especificaciones técnicas y detalles (usa **negritas** o líneas con - para viñetas)"
                         className="w-full bg-[#080b11] border border-slate-800 rounded-lg px-3 py-1.5 text-slate-300 focus:outline-none focus:border-orange-500 text-[11px]"
                       />
                     </div>
@@ -1424,6 +1474,19 @@ export default function PresupuestosModule({
                 <div className="space-y-3 text-xs">
                   <div className="text-[11px] font-mono uppercase text-slate-400 font-bold">
                     Hoja de Ruta de Implementación
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-[#0e131d] border border-slate-800">
+                    <label className="text-[10.5px] text-slate-400 block mb-1 font-semibold">
+                      Plazo Total de Entrega (aparece en el título de la Sección 2)
+                    </label>
+                    <input
+                      type="text"
+                      value={activePresupuesto.plazoEntrega ?? ''}
+                      onChange={(e) => updatePropField('plazoEntrega', e.target.value)}
+                      placeholder="Ej. 5 Días Hábiles (por defecto: 10 a 15 Días Hábiles)"
+                      className="w-full bg-[#080b11] border border-slate-800 rounded-lg px-3 py-1.5 text-orange-300 font-semibold focus:outline-none focus:border-orange-500 text-xs"
+                    />
                   </div>
 
                   {activePresupuesto.fases?.map((fase, idx) => (
@@ -1457,17 +1520,18 @@ export default function PresupuestosModule({
 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="text-[11px] text-slate-400 block mb-1">Precio Mercado Referencial ($)</label>
+                      <label className="text-[11px] text-slate-400 block mb-1">Precio Referencia Mercado (Número o Rango)</label>
                       <input
-                        type="number"
-                        value={activePresupuesto.inversion?.precioMercadoReferencial || 0}
-                        onChange={(e) => updatePropField('inversion.precioMercadoReferencial', Number(e.target.value))}
+                        type="text"
+                        value={activePresupuesto.inversion?.precioMercadoReferencial ?? ''}
+                        onChange={(e) => updatePropField('inversion.precioMercadoReferencial', e.target.value)}
+                        placeholder="Ej. $800 – $900 USD o 850"
                         className="w-full bg-[#080b11] border border-slate-800 rounded-lg px-3 py-2 text-slate-200 font-mono focus:outline-none focus:border-orange-500"
                       />
                     </div>
 
                     <div>
-                      <label className="text-[11px] text-slate-400 block mb-1">Inversión Final Acordada ($)</label>
+                      <label className="text-[11px] text-slate-400 block mb-1">Inversión Final Acordada ($ USD)</label>
                       <input
                         type="number"
                         value={activePresupuesto.inversion?.precioTotal || 0}
@@ -1495,6 +1559,30 @@ export default function PresupuestosModule({
                         value={activePresupuesto.inversion?.contraEntrega || 0}
                         onChange={(e) => updatePropField('inversion.contraEntrega', Number(e.target.value))}
                         className="w-full bg-[#080b11] border border-slate-800 rounded-lg px-3 py-2 text-slate-200 font-mono focus:outline-none focus:border-orange-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] text-slate-400 block mb-1">Renovación Anual (Año 2+)</label>
+                      <input
+                        type="text"
+                        value={activePresupuesto.inversion?.renovacionAnual || ''}
+                        onChange={(e) => updatePropField('inversion.renovacionAnual', e.target.value)}
+                        placeholder="Ej. $35–$50 USD/año"
+                        className="w-full bg-[#080b11] border border-slate-800 rounded-lg px-3 py-2 text-amber-300 font-mono focus:outline-none focus:border-orange-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] text-slate-400 block mb-1">Etiqueta de Pago Flexible</label>
+                      <input
+                        type="text"
+                        value={activePresupuesto.inversion?.formaPagoFlexible ?? 'Pago único 100% o 50/50'}
+                        onChange={(e) => updatePropField('inversion.formaPagoFlexible', e.target.value)}
+                        placeholder="Pago único 100% o 50/50"
+                        className="w-full bg-[#080b11] border border-slate-800 rounded-lg px-3 py-2 text-slate-200 focus:outline-none focus:border-orange-500"
                       />
                     </div>
                   </div>
@@ -1603,9 +1691,10 @@ export default function PresupuestosModule({
                           <span className="font-extrabold text-slate-900 block mb-0.5">
                             • Proyecto & Diagnóstico:
                           </span>
-                          <p className="text-slate-700 leading-normal">
-                            {activePresupuesto.portada?.proyecto}
-                          </p>
+                          <RichProposalText
+                            text={activePresupuesto.portada?.proyecto}
+                            className="text-slate-700 leading-normal"
+                          />
                         </div>
                       )}
 
@@ -1614,9 +1703,10 @@ export default function PresupuestosModule({
                           <span className="font-extrabold text-slate-900 block mb-0.5">
                             • Enfoque de Conversión Inmediata:
                           </span>
-                          <p className="text-slate-700 leading-normal">
-                            {activePresupuesto.portada?.enfoqueEstrategico}
-                          </p>
+                          <RichProposalText
+                            text={activePresupuesto.portada?.enfoqueEstrategico}
+                            className="text-slate-700 leading-normal"
+                          />
                         </div>
                       )}
 
@@ -1625,9 +1715,10 @@ export default function PresupuestosModule({
                           <span className="font-extrabold text-slate-900 block mb-0.5">
                             • Tecnología y Rendimiento Mobile-First:
                           </span>
-                          <p className="text-slate-700 leading-normal">
-                            {activePresupuesto.portada?.tecnologiaMobileFirst}
-                          </p>
+                          <RichProposalText
+                            text={activePresupuesto.portada?.tecnologiaMobileFirst}
+                            className="text-slate-700 leading-normal"
+                          />
                         </div>
                       )}
 
@@ -1636,9 +1727,10 @@ export default function PresupuestosModule({
                           <span className="font-extrabold text-slate-900 block mb-0.5">
                             • GEO & SEO Local de Nueva Generación (Optimizado para IA y Buscadores):
                           </span>
-                          <p className="text-slate-700 leading-normal">
-                            {activePresupuesto.portada?.geoSeoLocal}
-                          </p>
+                          <RichProposalText
+                            text={activePresupuesto.portada?.geoSeoLocal}
+                            className="text-slate-700 leading-normal"
+                          />
                         </div>
                       )}
                     </div>
@@ -1652,12 +1744,18 @@ export default function PresupuestosModule({
                       <div className="space-y-3">
                         {activePresupuesto.modulos?.map((m, i) => (
                           <div key={i} className="pl-3 border-l-2 border-orange-500 space-y-0.5 avoid-break">
-                            <div className="font-extrabold text-slate-900 text-xs">
-                              {m.numero}: {m.titulo}
+                            <div className="font-extrabold text-slate-900 text-xs flex items-center justify-between gap-2">
+                              <span>{m.numero}: {m.titulo}</span>
+                              {isAddonModule(m) && Number(m.precio) > 0 && (
+                                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 shrink-0">
+                                  Add-on · +${Number(m.precio).toLocaleString('en-US')} USD
+                                </span>
+                              )}
                             </div>
-                            <p className="text-slate-700 text-[11px] leading-relaxed">
-                              {m.descripcion}
-                            </p>
+                            <RichProposalText
+                              text={m.descripcion}
+                              className="text-slate-700 text-[11px] leading-relaxed"
+                            />
                           </div>
                         ))}
                       </div>
@@ -1694,49 +1792,120 @@ export default function PresupuestosModule({
                     {/* 2. HOJA DE RUTA Y FASES */}
                     <div className="mb-4 avoid-break">
                       <h2 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-2.5">
-                        2. Hoja de Ruta y Fases de Implementación (10 a 15 Días Hábiles)
+                        2. Hoja de Ruta y Fases de Implementación ({activePresupuesto.plazoEntrega || '10 a 15 Días Hábiles'})
                       </h2>
 
                       <div className="space-y-2">
                         {activePresupuesto.fases?.map((f, i) => (
                           <div key={i} className="text-[10.5px] text-slate-800">
-                            <span className="font-extrabold text-slate-900">• {f.fase} ({f.plazo}):</span> {f.detalle}
+                            <span className="font-extrabold text-slate-900">• {f.fase} ({f.plazo}):</span>{' '}
+                            {renderInlineBold(f.detalle)}
                           </div>
                         ))}
                       </div>
                     </div>
 
                     {/* 3. INVERSIÓN ESTRATÉGICA Y CONDICIONES */}
-                    <div className="mb-4 p-4 sm:p-5 rounded-xl bg-slate-900 text-white avoid-break shadow-md">
-                      <h2 className="text-xs font-black uppercase tracking-wider text-orange-400 mb-2">
-                        3. Inversión Estratégica y Condiciones Comerciales
-                      </h2>
+                    {(() => {
+                      const breakdown = computeInvestmentBreakdown(
+                        activePresupuesto,
+                        agencySettings?.tasaCambioDop || 60
+                      );
+                      const marketRangeLabel = formatMarketPriceRange(
+                        activePresupuesto.inversion?.precioMercadoReferencial,
+                        activePresupuesto.inversion?.precioTotal
+                      );
+                      const pagoFlexibleLabel =
+                        activePresupuesto.inversion?.formaPagoFlexible || 'Pago único 100% o 50/50';
 
-                      <p className="text-[10.5px] text-slate-300 leading-relaxed mb-3">
-                        La inversión en un sistema digital integral de esta envergadura suele oscilar entre los <strong>${activePresupuesto.inversion?.precioMercadoReferencial} USD</strong> en el mercado profesional. Para <strong>{activePresupuesto.cliente?.empresa}</strong> hemos estructurado un paquete preferencial:
-                      </p>
+                      return (
+                        <div className="mb-4 p-4 sm:p-5 rounded-xl bg-slate-900 text-white avoid-break shadow-md">
+                          <h2 className="text-xs font-black uppercase tracking-wider text-orange-400 mb-2">
+                            3. Inversión Estratégica y Condiciones Comerciales
+                          </h2>
 
-                      <div className="bg-white/10 p-3 sm:p-3.5 rounded-lg border border-white/15 space-y-1 font-mono mb-3">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-slate-300">Inversión Total del Sistema Completo:</span>
-                          <span className="text-sm sm:text-base font-extrabold text-orange-400">
-                            ${activePresupuesto.inversion?.precioTotal} USD
-                          </span>
-                        </div>
-                        {activePresupuesto.inversion?.beneficioExclusivo && (
-                          <div className="text-[10px] text-emerald-300 font-sans pt-1 border-t border-white/10">
-                            ★ <strong>Beneficio Exclusivo:</strong> {activePresupuesto.inversion?.beneficioExclusivo}
+                          <p className="text-[10.5px] text-slate-300 leading-relaxed mb-3">
+                            La inversión en un sistema digital integral de esta envergadura suele oscilar entre los <strong>{marketRangeLabel}</strong> en el mercado profesional. Para <strong>{activePresupuesto.cliente?.empresa}</strong> hemos estructurado un paquete preferencial:
+                          </p>
+
+                          <div className="bg-white/10 p-3 sm:p-3.5 rounded-lg border border-white/15 space-y-2 font-mono mb-3">
+                            {/* Mini-tabla automática de desglose */}
+                            <div className="space-y-1 text-[10.5px]">
+                              <div className="flex items-center justify-between text-slate-300">
+                                <span>Paquete Integral Base:</span>
+                                <span className="text-right">
+                                  <strong className="text-white">${breakdown.paqueteBaseUsd.toLocaleString('en-US')} USD</strong>
+                                  {breakdown.showDop && (
+                                    <span className="text-slate-400 text-[9.5px] ml-1.5">
+                                      (≈ RD$ {breakdown.paqueteBaseDop.toLocaleString('en-US')})
+                                    </span>
+                                  )}
+                                </span>
+                              </div>
+
+                              {breakdown.hasAddons && (
+                                <div className="flex items-center justify-between text-slate-300">
+                                  <span>
+                                    Add-ons aparte ({breakdown.addons.length}):
+                                  </span>
+                                  <span className="text-right">
+                                    <strong className="text-orange-300">+${breakdown.addonsTotalUsd.toLocaleString('en-US')} USD</strong>
+                                    {breakdown.showDop && (
+                                      <span className="text-slate-400 text-[9.5px] ml-1.5">
+                                        (≈ RD$ {breakdown.addonsTotalDop.toLocaleString('en-US')})
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex items-baseline justify-between text-xs pt-1.5 border-t border-white/15">
+                              <span className="text-slate-200 font-semibold">Inversión Total del Sistema Completo:</span>
+                              <div className="text-right">
+                                <span className="text-sm sm:text-base font-extrabold text-orange-400">
+                                  ${breakdown.totalUsd.toLocaleString('en-US')} USD
+                                </span>
+                                {breakdown.showDop && (
+                                  <div className="text-[9.5px] text-slate-300 font-normal">
+                                    ≈ RD$ {breakdown.totalDop.toLocaleString('en-US')} DOP · Tasa RD$ {breakdown.rate}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {activePresupuesto.inversion?.beneficioExclusivo && (
+                              <div className="text-[10px] text-emerald-300 font-sans pt-1.5 border-t border-white/10">
+                                ★ <strong>Beneficio Exclusivo:</strong>{' '}
+                                {renderInlineBold(activePresupuesto.inversion?.beneficioExclusivo, 'font-bold text-white')}
+                              </div>
+                            )}
+
+                            {activePresupuesto.inversion?.renovacionAnual && (
+                              <div className="text-[10px] text-amber-300 font-sans pt-1.5 border-t border-white/10">
+                                ↻ <strong>Renovación Anual (Año 2+):</strong>{' '}
+                                {renderInlineBold(activePresupuesto.inversion?.renovacionAnual, 'font-bold text-white')}
+                              </div>
+                            )}
                           </div>
-                        )}
-                      </div>
 
-                      <div className="text-[10px] text-slate-300 space-y-1.5 font-sans">
-                        <div>• <strong>Forma de Pago:</strong> ${activePresupuesto.inversion?.anticipo} USD de anticipo para iniciar y ${activePresupuesto.inversion?.contraEntrega} USD contra entrega final y publicación.</div>
-                        <div>• <strong>Revisiones:</strong> {activePresupuesto.inversion?.revisiones}</div>
-                        <div>• <strong>Requisitos de Inicio:</strong> {activePresupuesto.inversion?.requisitosInicio}</div>
-                        <div>• <strong>Vigencia de la Oferta:</strong> {activePresupuesto.vigenciaDias || 15} días calendario.</div>
-                      </div>
-                    </div>
+                          <div className="text-[10px] text-slate-300 space-y-1.5 font-sans">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span>• <strong>Forma de Pago:</strong></span>
+                              <span className="inline-block px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/35 text-orange-300 font-bold text-[9.5px]">
+                                {pagoFlexibleLabel}
+                              </span>
+                              <span>
+                                (${activePresupuesto.inversion?.anticipo} USD de anticipo para iniciar y ${activePresupuesto.inversion?.contraEntrega} USD contra entrega final y publicación).
+                              </span>
+                            </div>
+                            <div>• <strong>Revisiones:</strong> {activePresupuesto.inversion?.revisiones}</div>
+                            <div>• <strong>Requisitos de Inicio:</strong> {activePresupuesto.inversion?.requisitosInicio}</div>
+                            <div>• <strong>Vigencia de la Oferta:</strong> {activePresupuesto.vigenciaDias || 15} días calendario.</div>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* 4. FIRMA OFICIAL GOGLITE */}
                     <div className="pt-3 border-t border-slate-300 flex items-center justify-between text-[10.5px] text-slate-600 avoid-break">

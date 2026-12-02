@@ -54,6 +54,13 @@ import {
   reconcileProyectoWithPresupuesto
 } from '../services/contractGenerator';
 import { evaluateProjectMilestones } from '../services/projectMilestoneSync';
+import {
+  formatMarketPriceRange,
+  computeInvestmentBreakdown,
+  isAddonModule,
+  RichProposalText,
+  renderInlineBold
+} from '../utils/proposalFormatting';
 import { 
   CorporateInvoiceDocument, 
   buildCorporateInvoiceHtml, 
@@ -3063,36 +3070,40 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
                       <span className="font-extrabold text-slate-900 block mb-0.5">
                         • Proyecto & Diagnóstico:
                       </span>
-                      <p className="text-slate-700 leading-normal">
-                        {presupuesto?.portada?.proyecto || `Desarrollo e implementación del Sistema Web Mobile-First para ${clientEmpresa}, diseñado con arquitectura limpia y optimizado para captación de clientes.`}
-                      </p>
+                      <RichProposalText
+                        text={presupuesto?.portada?.proyecto || `Desarrollo e implementación del Sistema Web Mobile-First para ${clientEmpresa}, diseñado con arquitectura limpia y optimizado para captación de clientes.`}
+                        className="text-slate-700 leading-normal"
+                      />
                     </div>
 
                     <div>
                       <span className="font-extrabold text-slate-900 block mb-0.5">
                         • Enfoque de Conversión Inmediata:
                       </span>
-                      <p className="text-slate-700 leading-normal">
-                        {presupuesto?.portada?.enfoqueEstrategico || 'Arquitectura orientada a la conversión directa con botones de llamada instantánea (Click-to-Call), botón flotante de WhatsApp Business y embudo de respuesta inmediata.'}
-                      </p>
+                      <RichProposalText
+                        text={presupuesto?.portada?.enfoqueEstrategico || 'Arquitectura orientada a la conversión directa con botones de llamada instantánea (Click-to-Call), botón flotante de WhatsApp Business y embudo de respuesta inmediata.'}
+                        className="text-slate-700 leading-normal"
+                      />
                     </div>
 
                     <div>
                       <span className="font-extrabold text-slate-900 block mb-0.5">
                         • Tecnología y Rendimiento Mobile-First:
                       </span>
-                      <p className="text-slate-700 leading-normal">
-                        {presupuesto?.portada?.tecnologiaMobileFirst || 'Arquitectura ultra-rápida optimizada al 100% para teléfonos inteligentes (velocidad de carga inferior a 1.2 segundos y Core Web Vitals en verde).'}
-                      </p>
+                      <RichProposalText
+                        text={presupuesto?.portada?.tecnologiaMobileFirst || 'Arquitectura ultra-rápida optimizada al 100% para teléfonos inteligentes (velocidad de carga inferior a 1.2 segundos y Core Web Vitals en verde).'}
+                        className="text-slate-700 leading-normal"
+                      />
                     </div>
 
                     <div>
                       <span className="font-extrabold text-slate-900 block mb-0.5">
                         • GEO & SEO Local de Nueva Generación (Optimizado para IA y Buscadores):
                       </span>
-                      <p className="text-slate-700 leading-normal">
-                        {presupuesto?.portada?.geoSeoLocal || 'Estructura semántica avanzada (Schema.org LocalBusiness) para asegurar máxima visibilidad en Google Maps, buscadores y motores de IA (ChatGPT / Perplexity).'}
-                      </p>
+                      <RichProposalText
+                        text={presupuesto?.portada?.geoSeoLocal || 'Estructura semántica avanzada (Schema.org LocalBusiness) para asegurar máxima visibilidad en Google Maps, buscadores y motores de IA (ChatGPT / Perplexity).'}
+                        className="text-slate-700 leading-normal"
+                      />
                     </div>
                   </div>
 
@@ -3109,12 +3120,18 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
                         { numero: 'MÓDULO 3', titulo: 'Optimización del Perfil de Google Negocio & SEO/GEO Local', descripcion: 'Configuración técnica de Schema.org JSON-LD, categorización en Google Maps y ecosistema de códigos QR para captación de reseñas 5 estrellas.' }
                       ]).map((m, i) => (
                         <div key={i} className="pl-3 border-l-2 border-orange-500 space-y-0.5 avoid-break">
-                          <div className="font-extrabold text-slate-900 text-xs">
-                            {m.numero}: {m.titulo}
+                          <div className="font-extrabold text-slate-900 text-xs flex items-center justify-between gap-2">
+                            <span>{m.numero}: {m.titulo}</span>
+                            {isAddonModule(m) && Number(m.precio) > 0 && (
+                              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 shrink-0">
+                                Add-on · +${Number(m.precio).toLocaleString('en-US')} USD
+                              </span>
+                            )}
                           </div>
-                          <p className="text-slate-700 text-[10.5px] leading-relaxed">
-                            {m.descripcion}
-                          </p>
+                          <RichProposalText
+                            text={m.descripcion}
+                            className="text-slate-700 text-[10.5px] leading-relaxed"
+                          />
                         </div>
                       ))}
                     </div>
@@ -3151,7 +3168,7 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
                   {/* 2. HOJA DE RUTA Y FASES */}
                   <div className="mb-4 avoid-break">
                     <h2 className="text-xs font-black uppercase tracking-wider text-slate-900 border-b border-slate-300 pb-1 mb-2.5">
-                      2. Hoja de Ruta y Fases de Implementación (10 a 15 Días Hábiles)
+                      2. Hoja de Ruta y Fases de Implementación ({presupuesto?.plazoEntrega || '10 a 15 Días Hábiles'})
                     </h2>
 
                     <div className="space-y-2">
@@ -3161,43 +3178,121 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
                         { fase: 'Fase 3', plazo: 'Días 11 a 15', detalle: 'Auditoría de velocidad móvil, revisión conjunta con el cliente, ajustes finales y despliegue en producción.' }
                       ]).map((f, i) => (
                         <div key={i} className="text-[10.5px] text-slate-800">
-                          <span className="font-extrabold text-slate-900">• {f.fase} ({f.plazo}):</span> {f.detalle}
+                          <span className="font-extrabold text-slate-900">• {f.fase} ({f.plazo}):</span>{' '}
+                          {renderInlineBold(f.detalle)}
                         </div>
                       ))}
                     </div>
                   </div>
 
                   {/* 3. INVERSIÓN ESTRATÉGICA Y CONDICIONES */}
-                  <div className="mb-4 p-4 sm:p-5 rounded-xl bg-slate-900 text-white avoid-break shadow-md">
-                    <h2 className="text-xs font-black uppercase tracking-wider text-orange-400 mb-2">
-                      3. Inversión Estratégica y Condiciones Comerciales
-                    </h2>
+                  {(() => {
+                    const breakdown = computeInvestmentBreakdown(
+                      {
+                        ...(presupuesto || {}),
+                        pais: presupuesto?.pais || currentPais,
+                        inversion: {
+                          ...(presupuesto?.inversion || {}),
+                          precioTotal: totalInversion
+                        }
+                      },
+                      agencyBranding?.tasaCambioDop || 60
+                    );
+                    const marketRangeLabel = formatMarketPriceRange(
+                      presupuesto?.inversion?.precioMercadoReferencial,
+                      totalInversion
+                    );
+                    const pagoFlexibleLabel =
+                      presupuesto?.inversion?.formaPagoFlexible || 'Pago único 100% o 50/50';
 
-                    <p className="text-[10.5px] text-slate-300 leading-relaxed mb-3">
-                      La inversión en un sistema digital integral de esta envergadura suele oscilar entre los <strong>${presupuesto?.inversion?.precioMercadoReferencial || Math.max(1500, totalInversion * 2)} USD</strong> en el mercado profesional. Para <strong>{clientEmpresa}</strong> hemos estructurado un paquete preferencial:
-                    </p>
+                    return (
+                      <div className="mb-4 p-4 sm:p-5 rounded-xl bg-slate-900 text-white avoid-break shadow-md">
+                        <h2 className="text-xs font-black uppercase tracking-wider text-orange-400 mb-2">
+                          3. Inversión Estratégica y Condiciones Comerciales
+                        </h2>
 
-                    <div className="bg-white/10 p-3 sm:p-3.5 rounded-lg border border-white/15 space-y-1 font-mono mb-3">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-300">Inversión Total del Sistema Completo:</span>
-                        <span className="text-sm sm:text-base font-extrabold text-orange-400">
-                          ${totalInversion} USD
-                        </span>
-                      </div>
-                      {presupuesto?.inversion?.beneficioExclusivo && (
-                        <div className="text-[10px] text-emerald-300 font-sans pt-1 border-t border-white/10">
-                          ★ <strong>Beneficio Exclusivo:</strong> {presupuesto?.inversion?.beneficioExclusivo}
+                        <p className="text-[10.5px] text-slate-300 leading-relaxed mb-3">
+                          La inversión en un sistema digital integral de esta envergadura suele oscilar entre los <strong>{marketRangeLabel}</strong> en el mercado profesional. Para <strong>{clientEmpresa}</strong> hemos estructurado un paquete preferencial:
+                        </p>
+
+                        <div className="bg-white/10 p-3 sm:p-3.5 rounded-lg border border-white/15 space-y-2 font-mono mb-3">
+                          {/* Mini-tabla automática de desglose */}
+                          <div className="space-y-1 text-[10.5px]">
+                            <div className="flex items-center justify-between text-slate-300">
+                              <span>Paquete Integral Base:</span>
+                              <span className="text-right">
+                                <strong className="text-white">${breakdown.paqueteBaseUsd.toLocaleString('en-US')} USD</strong>
+                                {breakdown.showDop && (
+                                  <span className="text-slate-400 text-[9.5px] ml-1.5">
+                                    (≈ RD$ {breakdown.paqueteBaseDop.toLocaleString('en-US')})
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+
+                            {breakdown.hasAddons && (
+                              <div className="flex items-center justify-between text-slate-300">
+                                <span>
+                                  Add-ons aparte ({breakdown.addons.length}):
+                                </span>
+                                <span className="text-right">
+                                  <strong className="text-orange-300">+${breakdown.addonsTotalUsd.toLocaleString('en-US')} USD</strong>
+                                  {breakdown.showDop && (
+                                    <span className="text-slate-400 text-[9.5px] ml-1.5">
+                                      (≈ RD$ {breakdown.addonsTotalDop.toLocaleString('en-US')})
+                                    </span>
+                                  )}
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-baseline justify-between text-xs pt-1.5 border-t border-white/15">
+                            <span className="text-slate-200 font-semibold">Inversión Total del Sistema Completo:</span>
+                            <div className="text-right">
+                              <span className="text-sm sm:text-base font-extrabold text-orange-400">
+                                ${breakdown.totalUsd.toLocaleString('en-US')} USD
+                              </span>
+                              {breakdown.showDop && (
+                                <div className="text-[9.5px] text-slate-300 font-normal">
+                                  ≈ RD$ {breakdown.totalDop.toLocaleString('en-US')} DOP · Tasa RD$ {breakdown.rate}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          {presupuesto?.inversion?.beneficioExclusivo && (
+                            <div className="text-[10px] text-emerald-300 font-sans pt-1.5 border-t border-white/10">
+                              ★ <strong>Beneficio Exclusivo:</strong>{' '}
+                              {renderInlineBold(presupuesto?.inversion?.beneficioExclusivo, 'font-bold text-white')}
+                            </div>
+                          )}
+
+                          {presupuesto?.inversion?.renovacionAnual && (
+                            <div className="text-[10px] text-amber-300 font-sans pt-1.5 border-t border-white/10">
+                              ↻ <strong>Renovación Anual (Año 2+):</strong>{' '}
+                              {renderInlineBold(presupuesto?.inversion?.renovacionAnual, 'font-bold text-white')}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
 
-                    <div className="text-[10px] text-slate-300 space-y-1.5 font-sans">
-                      <div>• <strong>Forma de Pago:</strong> ${anticipoMonto} USD de anticipo para iniciar y ${liquidacionMonto} USD contra entrega final y publicación.</div>
-                      <div>• <strong>Revisiones:</strong> {presupuesto?.inversion?.revisiones || 'Dos (2) rondas completas de ajustes de diseño y contenido.'}</div>
-                      <div>• <strong>Requisitos de Inicio:</strong> {presupuesto?.inversion?.requisitosInicio || 'Logotipo, fotografías del negocio/servicios, número oficial de WhatsApp y datos de contacto.'}</div>
-                      <div>• <strong>Vigencia de la Oferta:</strong> {presupuesto?.vigenciaDias || 15} días calendario.</div>
-                    </div>
-                  </div>
+                        <div className="text-[10px] text-slate-300 space-y-1.5 font-sans">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>• <strong>Forma de Pago:</strong></span>
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-orange-500/20 border border-orange-400/35 text-orange-300 font-bold text-[9.5px]">
+                              {pagoFlexibleLabel}
+                            </span>
+                            <span>
+                              (${anticipoMonto} USD de anticipo para iniciar y ${liquidacionMonto} USD contra entrega final y publicación).
+                            </span>
+                          </div>
+                          <div>• <strong>Revisiones:</strong> {presupuesto?.inversion?.revisiones || 'Dos (2) rondas completas de ajustes de diseño y contenido.'}</div>
+                          <div>• <strong>Requisitos de Inicio:</strong> {presupuesto?.inversion?.requisitosInicio || 'Logotipo, fotografías del negocio/servicios, número oficial de WhatsApp y datos de contacto.'}</div>
+                          <div>• <strong>Vigencia de la Oferta:</strong> {presupuesto?.vigenciaDias || 15} días calendario.</div>
+                        </div>
+                      </div>
+                    );
+                  })()}
 
                   {/* 4. FIRMA OFICIAL GOGLITE */}
                   <div className="pt-3 border-t border-slate-300 flex items-center justify-between text-[10.5px] text-slate-600 avoid-break">

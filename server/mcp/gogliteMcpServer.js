@@ -376,9 +376,18 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
               enum: ['USD', 'DOP'],
               default: 'USD',
             },
+            pais: {
+              type: 'string',
+              description: 'País del cliente / sede emisora (DO para República Dominicana, SV para El Salvador, US para Estados Unidos)',
+              enum: ['DO', 'SV', 'US'],
+            },
             precioTotal: {
               type: 'number',
               description: 'Monto total de inversión acordado',
+            },
+            precioMercadoReferencial: {
+              oneOf: [{ type: 'number' }, { type: 'string' }],
+              description: 'Precio de referencia de mercado: número (ej. 850) o rango en texto (ej. "$800 – $900 USD")',
             },
             anticipo: {
               type: 'number',
@@ -387,6 +396,34 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
             contraEntrega: {
               type: 'number',
               description: 'Monto contra entrega final (normalmente 50% restante)',
+            },
+            beneficioExclusivo: {
+              type: 'string',
+              description: 'Beneficio exclusivo incluido en la propuesta (soporta **negritas**)',
+            },
+            renovacionAnual: {
+              type: 'string',
+              description: 'Costo o condiciones de renovación anual a partir del año 2 (ej. "$35–$50 USD/año")',
+            },
+            formaPagoFlexible: {
+              type: 'string',
+              description: 'Etiqueta de modalidad de pago flexible visible en Sección 3 (ej. "Pago único 100% o 50/50")',
+            },
+            plazoEntrega: {
+              type: 'string',
+              description: 'Plazo total de entrega para la Sección 2 "Hoja de Ruta" (ej. "5 Días Hábiles", "10 a 15 Días Hábiles")',
+            },
+            vigenciaDias: {
+              type: 'number',
+              description: 'Días de vigencia de la oferta comercial (por defecto 15)',
+            },
+            revisiones: {
+              type: 'string',
+              description: 'Política de rondas de revisiones incluidas',
+            },
+            requisitosInicio: {
+              type: 'string',
+              description: 'Requisitos e insumos necesarios para iniciar el proyecto',
             },
             estado: {
               type: 'string',
@@ -399,11 +436,11 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
             },
             portada: {
               type: 'object',
-              description: 'Bloques estratégicos de portada (proyecto, enfoqueEstrategico, tecnologiaMobileFirst, geoSeoLocal)',
+              description: 'Bloques estratégicos de portada (proyecto, enfoqueEstrategico, tecnologiaMobileFirst, geoSeoLocal). Soporta **negritas** y viñetas (- ).',
             },
             modulos: {
               type: 'array',
-              description: 'Lista de módulos entregables con id, numero, titulo, descripcion, tipo, horas, precio',
+              description: 'Lista de módulos entregables con id, numero, titulo, descripcion, tipo (incluido/opcional/addon), horas, precio. La descripción soporta **negritas** y viñetas (- ).',
             },
             fases: {
               type: 'array',
@@ -448,13 +485,18 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
       },
       {
         name: 'update_budget_proposal',
-        description: 'HERRAMIENTA GRANULAR: Modifica bloques individuales de un presupuesto existente (título, subtítulo, inversión total, anticipo, contraEntrega, módulos entregables, fases del proyecto, alcance o estado) garantizando coherencia 50/50.',
+        description: 'HERRAMIENTA GRANULAR: Modifica bloques individuales de un presupuesto existente (país, título, subtítulo, plazoEntrega, precioMercadoReferencial, beneficioExclusivo, renovacionAnual, formaPagoFlexible, notasAlcance, inversión total, anticipo, contraEntrega, módulos entregables, fases del proyecto, portada o estado) garantizando coherencia 50/50.',
         inputSchema: {
           type: 'object',
           properties: {
             budgetId: {
               type: 'string',
               description: 'ID o código del presupuesto a modificar (ej: prop-12345 o P-2026-001)',
+            },
+            pais: {
+              type: 'string',
+              description: 'País del cliente / sede emisora (DO para República Dominicana, SV para El Salvador, US para Estados Unidos)',
+              enum: ['DO', 'SV', 'US'],
             },
             titulo: {
               type: 'string',
@@ -464,9 +506,17 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
               type: 'string',
               description: 'Subtítulo o alcance general resumido',
             },
+            plazoEntrega: {
+              type: 'string',
+              description: 'Plazo total de entrega para la Sección 2 "Hoja de Ruta" (ej. "5 Días Hábiles")',
+            },
             precioTotal: {
               type: 'number',
               description: 'Nuevo monto de inversión total acordada (USD o moneda base)',
+            },
+            precioMercadoReferencial: {
+              oneOf: [{ type: 'number' }, { type: 'string' }],
+              description: 'Precio de referencia de mercado: número (ej. 850) o rango en texto (ej. "$800 – $900 USD")',
             },
             anticipo: {
               type: 'number',
@@ -476,9 +526,33 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
               type: 'number',
               description: 'Monto contra entrega final (por defecto 50% restante)',
             },
+            beneficioExclusivo: {
+              type: 'string',
+              description: 'Beneficio exclusivo incluido en la propuesta (soporta **negritas**)',
+            },
+            renovacionAnual: {
+              type: 'string',
+              description: 'Costo o condiciones de renovación anual a partir del año 2 (ej. "$35–$50 USD/año")',
+            },
+            formaPagoFlexible: {
+              type: 'string',
+              description: 'Etiqueta de modalidad de pago flexible visible en Sección 3 (ej. "Pago único 100% o 50/50")',
+            },
+            revisiones: {
+              type: 'string',
+              description: 'Política de rondas de revisiones incluidas',
+            },
+            requisitosInicio: {
+              type: 'string',
+              description: 'Requisitos e insumos necesarios para iniciar el proyecto',
+            },
+            notasAlcance: {
+              type: 'string',
+              description: 'Notas adicionales sobre el alcance o condiciones especiales',
+            },
             modulos: {
               type: 'array',
-              description: 'Lista de módulos entregables [{ id, numero, titulo, descripcion, tipo, horas, precio }]',
+              description: 'Lista de módulos entregables [{ id, numero, titulo, descripcion, tipo, horas, precio }]. Soporta **negritas** y viñetas (- ).',
             },
             fases: {
               type: 'array',
@@ -486,7 +560,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
             },
             portada: {
               type: 'object',
-              description: 'Bloques de portada { proyecto, enfoqueEstrategico, tecnologiaMobileFirst, geoSeoLocal }',
+              description: 'Bloques de portada { proyecto, enfoqueEstrategico, tecnologiaMobileFirst, geoSeoLocal }. Soporta **negritas** y viñetas (- ).',
             },
             estado: {
               type: 'string',
@@ -1267,12 +1341,45 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'create_budget_proposal') {
+      const extractNumericRefPrice = (val, fallback = 750) => {
+        if (typeof val === 'number' && !Number.isNaN(val)) return val;
+        if (typeof val === 'string') {
+          const nums = (val.match(/\d+(?:[.,]\d+)?/g) || [])
+            .map(n => Number(n.replace(',', '')))
+            .filter(n => !Number.isNaN(n));
+          if (nums.length >= 2) return Math.round((nums[0] + nums[1]) / 2);
+          if (nums.length === 1) return nums[0];
+        }
+        return fallback;
+      };
+
       const presupuestos = await getPresupuestosAsync();
       const codeNumber = presupuestos.length + 1;
       const codigo = `P-2026-${String(codeNumber).padStart(3, '0')}`;
       const precioTotal = Number(args.precioTotal);
-      const anticipo = args.anticipo ? Number(args.anticipo) : Math.round(precioTotal * 0.5);
-      const contraEntrega = args.contraEntrega ? Number(args.contraEntrega) : precioTotal - anticipo;
+      const anticipo = args.anticipo !== undefined ? Number(args.anticipo) : Math.round(precioTotal * 0.5);
+      const contraEntrega = args.contraEntrega !== undefined ? Number(args.contraEntrega) : precioTotal - anticipo;
+
+      // Resolver país desde args.pais o heredar del lead si se proporcionó leadId
+      let resolvedPais = args.pais ? String(args.pais).toUpperCase() : null;
+      let targetLeadForLink = null;
+      let localCrmLeadsForLink = null;
+      if (args.leadId) {
+        const localMode = hasLocalCrmFile();
+        localCrmLeadsForLink = localMode ? getCrmLeads() : null;
+        targetLeadForLink = localMode
+          ? localCrmLeadsForLink.find(l => l.id === args.leadId || l.leadId === args.leadId)
+          : await getCrmLeadByIdAsync(args.leadId);
+        if (!resolvedPais && targetLeadForLink?.pais) {
+          resolvedPais = String(targetLeadForLink.pais).toUpperCase();
+        }
+      }
+      resolvedPais = resolvedPais || 'SV';
+
+      const precioMercadoRef = (args.precioMercadoReferencial !== undefined && args.precioMercadoReferencial !== '')
+        ? args.precioMercadoReferencial
+        : 750;
+      const numericMarketRef = extractNumericRefPrice(precioMercadoRef, 750);
 
       const nuevaPropuesta = {
         id: `prop-${Date.now()}`,
@@ -1280,6 +1387,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         titulo: args.tituloPropuesta || 'PROPUESTA DE DESARROLLO DIGITAL VIP',
         subtitulo: args.subtitulo || '(SISTEMA TURÍSTICO INTEGRAL WEB, CATÁLOGO TOURS & PAGOS PAYPAL)',
         moneda: args.moneda || 'USD',
+        pais: resolvedPais,
+        plazoEntrega: args.plazoEntrega || '10 a 15 Días Hábiles',
+        vigenciaDias: args.vigenciaDias !== undefined ? Number(args.vigenciaDias) : 15,
         fecha: new Date().toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }),
         estado: args.estado || 'enviado',
         cliente: {
@@ -1301,10 +1411,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           precioTotal,
           anticipo,
           contraEntrega,
-          precioMercadoReferencial: args.precioMercadoReferencial || 750,
-          descuentoEspecial: (args.precioMercadoReferencial || 750) - precioTotal,
-          beneficioExclusivo: args.beneficioExclusivo || "1 mes de soporte técnico, supervisión y acompañamiento gratuito tras el lanzamiento oficial.",
-          revisiones: "Dos (2) rondas completas de ajustes de diseño y contenido.",
+          precioMercadoReferencial: precioMercadoRef,
+          descuentoEspecial: Math.max(0, numericMarketRef - precioTotal),
+          beneficioExclusivo: args.beneficioExclusivo !== undefined
+            ? args.beneficioExclusivo
+            : "1 mes de soporte técnico, supervisión y acompañamiento gratuito tras el lanzamiento oficial.",
+          renovacionAnual: args.renovacionAnual || '',
+          formaPagoFlexible: args.formaPagoFlexible || 'Pago único 100% o 50/50',
+          revisiones: args.revisiones || "Dos (2) rondas completas de ajustes de diseño y contenido.",
           requisitosInicio: args.requisitosInicio || "Logotipo, fotografías del negocio/servicios, número oficial de WhatsApp y datos de contacto."
         },
         alcance: args.notasAlcance || '',
@@ -1330,17 +1444,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       await savePresupuestoAsync(activeProp, presupuestos);
 
       // Vincular al CRM lead si existe
-      if (args.leadId) {
-        const localMode = hasLocalCrmFile();
-        const crmLeads = localMode ? getCrmLeads() : null;
-        const targetLead = localMode
-          ? crmLeads.find(l => l.id === args.leadId || l.leadId === args.leadId)
-          : await getCrmLeadByIdAsync(args.leadId);
-        if (targetLead) {
-          targetLead.portalConfig = targetLead.portalConfig || {};
-          targetLead.portalConfig.presupuestoId = activeProp.id;
-          await saveCrmLeadAsync(targetLead, crmLeads);
-        }
+      if (args.leadId && targetLeadForLink) {
+        targetLeadForLink.portalConfig = targetLeadForLink.portalConfig || {};
+        targetLeadForLink.portalConfig.presupuestoId = activeProp.id;
+        await saveCrmLeadAsync(targetLeadForLink, localCrmLeadsForLink);
       }
 
       return {
@@ -1351,11 +1458,17 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             mensaje: `✅ [PROPUESTA COMERCIAL ${existingIdx !== -1 ? 'ACTUALIZADA' : 'CREADA'} EXITOSAMENTE]`,
             codigo: activeProp.codigo,
             id: activeProp.id,
+            pais: activeProp.pais,
+            plazoEntrega: activeProp.plazoEntrega,
             cliente: activeProp.cliente.empresa,
             contacto: activeProp.cliente.nombre,
             inversionTotal: `$${activeProp.inversion.precioTotal} ${activeProp.moneda}`,
+            precioMercadoReferencial: activeProp.inversion.precioMercadoReferencial,
             anticipo: `$${activeProp.inversion.anticipo} ${activeProp.moneda}`,
             contraEntrega: `$${activeProp.inversion.contraEntrega} ${activeProp.moneda}`,
+            beneficioExclusivo: activeProp.inversion.beneficioExclusivo,
+            renovacionAnual: activeProp.inversion.renovacionAnual || null,
+            formaPagoFlexible: activeProp.inversion.formaPagoFlexible,
             estado: activeProp.estado,
             modulosCount: activeProp.modulos?.length || 0,
             modulos: activeProp.modulos?.map(m => `${m.numero}: ${m.titulo}`),
@@ -1417,6 +1530,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === 'update_budget_proposal') {
+      const extractNumericRefPrice = (val, fallback = 750) => {
+        if (typeof val === 'number' && !Number.isNaN(val)) return val;
+        if (typeof val === 'string') {
+          const nums = (val.match(/\d+(?:[.,]\d+)?/g) || [])
+            .map(n => Number(n.replace(',', '')))
+            .filter(n => !Number.isNaN(n));
+          if (nums.length >= 2) return Math.round((nums[0] + nums[1]) / 2);
+          if (nums.length === 1) return nums[0];
+        }
+        return fallback;
+      };
+
       const presupuestos = await getPresupuestosAsync();
       const idx = presupuestos.findIndex(p => p.id === args.budgetId || p.codigo === args.budgetId);
 
@@ -1428,10 +1553,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       const p = presupuestos[idx];
+      if (args.pais) p.pais = String(args.pais).toUpperCase();
       if (args.titulo) p.titulo = args.titulo;
-      if (args.subtitulo) p.subtitulo = args.subtitulo;
-      if (args.vigenciaDias !== undefined) p.vigenciaDias = args.vigenciaDias;
+      if (args.subtitulo !== undefined) p.subtitulo = args.subtitulo;
+      if (args.plazoEntrega !== undefined) p.plazoEntrega = args.plazoEntrega;
+      if (args.vigenciaDias !== undefined) p.vigenciaDias = Number(args.vigenciaDias);
       if (args.estado) p.estado = args.estado;
+      if (args.notasAlcance !== undefined) p.alcance = args.notasAlcance;
 
       if (args.portada) {
         p.portada = {
@@ -1448,10 +1576,22 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         p.fases = args.fases;
       }
 
-      // Recalibración económica 50/50
-      if (args.precioTotal !== undefined || args.anticipo !== undefined || args.contraEntrega !== undefined) {
-        const total = args.precioTotal !== undefined ? Number(args.precioTotal) : (p.inversion?.precioTotal || 0);
-        let antic = args.anticipo !== undefined ? Number(args.anticipo) : (p.inversion?.anticipo || Math.round(total * 0.5));
+      // Actualización granular de inversión (montos, referencia de mercado, beneficios, renovación, pago flexible)
+      const hasInversionUpdate =
+        args.precioTotal !== undefined ||
+        args.anticipo !== undefined ||
+        args.contraEntrega !== undefined ||
+        args.precioMercadoReferencial !== undefined ||
+        args.beneficioExclusivo !== undefined ||
+        args.renovacionAnual !== undefined ||
+        args.formaPagoFlexible !== undefined ||
+        args.revisiones !== undefined ||
+        args.requisitosInicio !== undefined;
+
+      if (hasInversionUpdate) {
+        const currentInv = p.inversion || {};
+        const total = args.precioTotal !== undefined ? Number(args.precioTotal) : (Number(currentInv.precioTotal) || 0);
+        let antic = args.anticipo !== undefined ? Number(args.anticipo) : (Number(currentInv.anticipo) || Math.round(total * 0.5));
         let contra = args.contraEntrega !== undefined ? Number(args.contraEntrega) : (total - antic);
 
         // Si se modificó el total pero no los desgloses, recalcular 50/50
@@ -1460,13 +1600,23 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           contra = total - antic;
         }
 
+        const nextPrecioMercadoRef = args.precioMercadoReferencial !== undefined
+          ? args.precioMercadoReferencial
+          : (currentInv.precioMercadoReferencial ?? Math.round(total * 2.5));
+        const numericRef = extractNumericRefPrice(nextPrecioMercadoRef, Math.round(total * 2.5));
+
         p.inversion = {
-          ...(p.inversion || {}),
+          ...currentInv,
           precioTotal: total,
           anticipo: antic,
           contraEntrega: contra,
-          precioMercadoReferencial: p.inversion?.precioMercadoReferencial || Math.round(total * 2.5),
-          descuentoEspecial: Math.max(0, (p.inversion?.precioMercadoReferencial || Math.round(total * 2.5)) - total)
+          precioMercadoReferencial: nextPrecioMercadoRef,
+          descuentoEspecial: Math.max(0, numericRef - total),
+          ...(args.beneficioExclusivo !== undefined ? { beneficioExclusivo: args.beneficioExclusivo } : {}),
+          ...(args.renovacionAnual !== undefined ? { renovacionAnual: args.renovacionAnual } : {}),
+          ...(args.formaPagoFlexible !== undefined ? { formaPagoFlexible: args.formaPagoFlexible } : {}),
+          ...(args.revisiones !== undefined ? { revisiones: args.revisiones } : {}),
+          ...(args.requisitosInicio !== undefined ? { requisitosInicio: args.requisitosInicio } : {})
         };
       }
 
@@ -1481,8 +1631,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             mensaje: `✅ Presupuesto ${p.codigo} (${p.cliente?.empresa}) actualizado granularmente con éxito.`,
             id: p.id,
             codigo: p.codigo,
+            pais: p.pais || 'SV',
             titulo: p.titulo,
+            plazoEntrega: p.plazoEntrega || '10 a 15 Días Hábiles',
             estado: p.estado,
+            alcance: p.alcance || '',
             inversion: p.inversion,
             totalModulos: p.modulos?.length || 0
           }, null, 2)
