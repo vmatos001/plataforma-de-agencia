@@ -90,7 +90,7 @@ export const DEFAULT_AGENCY_PLAYBOOKS = [
 
 ## 6. Seguridad de Credenciales y Cierre Administrativo
 - **PROHIBIDO** guardar contraseñas, claves de Namecheap o App Passwords en texto plano dentro de las notas del CRM. Las credenciales viven exclusivamente en la bóveda privada/cifrada.
-- Antes de marcar un proyecto como \`entregado\`: actualizar \`urlProduccion\` en el presupuesto y cerrar los 48/48 ítems del checklist QA (aprobado o \`NO_APLICA\` justificado).
+- Antes de marcar un proyecto como \`entregado\`: actualizar \`urlProduccion\` en el presupuesto y cerrar los 49/49 ítems del checklist QA (aprobado o \`NO_APLICA\` justificado).
 `
   },
   {

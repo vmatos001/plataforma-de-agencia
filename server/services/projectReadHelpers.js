@@ -146,65 +146,91 @@ export const DEFAULT_QA_CHECKLIST_ITEMS = [
   { id: 'chk-23-citaciones-locales-tier1', numero: 23, categoria: '3. SEO Local & Google Business Profile (GBP)', item: 'Citaciones Locales Tier 1 (Apple Maps, Bing, Waze)', critico: false },
   { id: 'chk-24-protocolo-resenas-semanticas', numero: 24, categoria: '3. SEO Local & Google Business Profile (GBP)', item: 'Protocolo de Reseñas Semánticas & Respuestas (<48h)', critico: false },
   { id: 'chk-25-geo-trust-anchors-ia', numero: 25, categoria: '3. SEO Local & Google Business Profile (GBP)', item: 'GEO & Trust Anchors para IA', critico: true },
+  { id: 'chk-26-is-agentic-certificacion', numero: 26, categoria: '3. SEO Local & Google Business Profile (GBP)', item: 'Certificación Agéntica de IA (is-agentic.com)', critico: true },
 
   // 4. Legal, Privacidad & Cumplimiento
-  { id: 'chk-26-cookies-banner', numero: 26, categoria: '4. Legal, Privacidad & Cumplimiento', item: 'Banner de cookies', critico: false },
-  { id: 'chk-27-terminos-condiciones', numero: 27, categoria: '4. Legal, Privacidad & Cumplimiento', item: 'Términos y condiciones', critico: true },
-  { id: 'chk-28-correos-smtp', numero: 28, categoria: '4. Legal, Privacidad & Cumplimiento', item: 'Correos + SMTP', critico: true },
-  { id: 'chk-29-datos-fiscales-b2b', numero: 29, categoria: '4. Legal, Privacidad & Cumplimiento', item: 'Datos Fiscales B2B (RNC / DGII / NIT)', critico: true },
+  { id: 'chk-27-cookies-banner', numero: 27, categoria: '4. Legal, Privacidad & Cumplimiento', item: 'Banner de cookies', critico: false },
+  { id: 'chk-28-terminos-condiciones', numero: 28, categoria: '4. Legal, Privacidad & Cumplimiento', item: 'Términos y condiciones', critico: true },
+  { id: 'chk-29-correos-smtp', numero: 29, categoria: '4. Legal, Privacidad & Cumplimiento', item: 'Correos + SMTP', critico: true },
+  { id: 'chk-30-datos-fiscales-b2b', numero: 30, categoria: '4. Legal, Privacidad & Cumplimiento', item: 'Datos Fiscales B2B (RNC / DGII / NIT)', critico: true },
 
   // 5. Seguridad, Infraestructura & Código
-  { id: 'chk-30-ssl-https', numero: 30, categoria: '5. Seguridad, Infraestructura & Código', item: 'SSL + HTTPS forzado', critico: true },
-  { id: 'chk-31-datos-sesiones', numero: 31, categoria: '5. Seguridad, Infraestructura & Código', item: 'Datos ocultos en sesiones', critico: true },
-  { id: 'chk-32-sin-tokens-js', numero: 32, categoria: '5. Seguridad, Infraestructura & Código', item: 'Sin tokens en JS', critico: true },
-  { id: 'chk-33-vulnerabilidades', numero: 33, categoria: '5. Seguridad, Infraestructura & Código', item: 'Vulnerabilidades y cabeceras', critico: true },
-  { id: 'chk-34-honeypot-antispam', numero: 34, categoria: '5. Seguridad, Infraestructura & Código', item: 'Blindaje Anti-Spam Honeypot en Formularios', critico: true },
+  { id: 'chk-31-ssl-https', numero: 31, categoria: '5. Seguridad, Infraestructura & Código', item: 'SSL + HTTPS forzado', critico: true },
+  { id: 'chk-32-datos-sesiones', numero: 32, categoria: '5. Seguridad, Infraestructura & Código', item: 'Datos ocultos en sesiones', critico: true },
+  { id: 'chk-33-sin-tokens-js', numero: 33, categoria: '5. Seguridad, Infraestructura & Código', item: 'Sin tokens en JS', critico: true },
+  { id: 'chk-34-vulnerabilidades', numero: 34, categoria: '5. Seguridad, Infraestructura & Código', item: 'Vulnerabilidades y cabeceras', critico: true },
+  { id: 'chk-35-honeypot-antispam', numero: 35, categoria: '5. Seguridad, Infraestructura & Código', item: 'Blindaje Anti-Spam Honeypot en Formularios', critico: true },
 
   // 6. Rendimiento, UX & Conversión Mobile
-  { id: 'chk-35-favicon', numero: 35, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Favicon', critico: false },
-  { id: 'chk-36-pagina-404', numero: 36, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Página 404 propia', critico: false },
-  { id: 'chk-37-pagespeed', numero: 37, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'PageSpeed Insights', critico: true },
-  { id: 'chk-38-core-web-vitals', numero: 38, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Core Web Vitals', critico: true },
-  { id: 'chk-39-optimizar-recursos', numero: 39, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Optimizar imágenes y JS', critico: true },
-  { id: 'chk-40-test-celulares', numero: 40, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Test en celulares reales', critico: true },
-  { id: 'chk-41-accesibilidad', numero: 41, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Accesibilidad y contraste', critico: false },
-  { id: 'chk-42-test-formularios', numero: 42, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Test de formularios y cotizador', critico: true },
-  { id: 'chk-43-botones-whatsapp', numero: 43, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Botones, links, WhatsApp', critico: true },
+  { id: 'chk-36-favicon', numero: 36, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Favicon', critico: false },
+  { id: 'chk-37-pagina-404', numero: 37, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Página 404 propia', critico: false },
+  { id: 'chk-38-pagespeed', numero: 38, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'PageSpeed Insights', critico: true },
+  { id: 'chk-39-core-web-vitals', numero: 39, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Core Web Vitals', critico: true },
+  { id: 'chk-40-optimizar-recursos', numero: 40, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Optimizar imágenes y JS', critico: true },
+  { id: 'chk-41-test-celulares', numero: 41, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Test en celulares reales', critico: true },
+  { id: 'chk-42-accesibilidad', numero: 42, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Accesibilidad y contraste', critico: false },
+  { id: 'chk-43-test-formularios', numero: 43, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Test de formularios y cotizador', critico: true },
+  { id: 'chk-44-botones-whatsapp', numero: 44, categoria: '6. Rendimiento, UX & Conversión Mobile', item: 'Botones, links, WhatsApp', critico: true },
 
   // 7. DevOps, Infraestructura & Respaldo
-  { id: 'chk-44-dns-configurados', numero: 44, categoria: '7. DevOps, Infraestructura & Respaldo', item: 'DNS configurados', critico: true },
-  { id: 'chk-45-backups-automaticos', numero: 45, categoria: '7. DevOps, Infraestructura & Respaldo', item: 'Backups automáticos', critico: true },
-  { id: 'chk-46-test-restauracion', numero: 46, categoria: '7. DevOps, Infraestructura & Respaldo', item: 'Test de restauración', critico: false },
-  { id: 'chk-47-alertas-caida', numero: 47, categoria: '7. DevOps, Infraestructura & Respaldo', item: 'Alertas de caída', critico: false },
-  { id: 'chk-48-monitoreo-errores', numero: 48, categoria: '7. DevOps, Infraestructura & Respaldo', item: 'Monitoreo de errores', critico: true }
+  { id: 'chk-45-dns-configurados', numero: 45, categoria: '7. DevOps, Infraestructura & Respaldo', item: 'DNS configurados', critico: true },
+  { id: 'chk-46-backups-automaticos', numero: 46, categoria: '7. DevOps, Infraestructura & Respaldo', item: 'Backups automáticos', critico: true },
+  { id: 'chk-47-test-restauracion', numero: 47, categoria: '7. DevOps, Infraestructura & Respaldo', item: 'Test de restauración', critico: false },
+  { id: 'chk-48-alertas-caida', numero: 48, categoria: '7. DevOps, Infraestructura & Respaldo', item: 'Alertas de caída', critico: false },
+  { id: 'chk-49-monitoreo-errores', numero: 49, categoria: '7. DevOps, Infraestructura & Respaldo', item: 'Monitoreo de errores', critico: true }
 ];
 
 const LEGACY_QA_ID_ALIASES = {
+  // Migración desde protocolo 44 ítems -> 49 ítems
   'chk-20-schema-localbusiness-geo': 'chk-22-schema-localbusiness-geo',
   'chk-21-geo-trust-anchors-ia': 'chk-25-geo-trust-anchors-ia',
-  'chk-22-cookies-banner': 'chk-26-cookies-banner',
-  'chk-23-terminos-condiciones': 'chk-27-terminos-condiciones',
-  'chk-24-correos-smtp': 'chk-28-correos-smtp',
-  'chk-25-datos-fiscales-b2b': 'chk-29-datos-fiscales-b2b',
-  'chk-26-ssl-https': 'chk-30-ssl-https',
-  'chk-27-datos-sesiones': 'chk-31-datos-sesiones',
-  'chk-28-sin-tokens-js': 'chk-32-sin-tokens-js',
-  'chk-29-vulnerabilidades': 'chk-33-vulnerabilidades',
-  'chk-30-honeypot-antispam': 'chk-34-honeypot-antispam',
-  'chk-31-favicon': 'chk-35-favicon',
-  'chk-32-pagina-404': 'chk-36-pagina-404',
-  'chk-33-pagespeed': 'chk-37-pagespeed',
-  'chk-34-core-web-vitals': 'chk-38-core-web-vitals',
-  'chk-35-optimizar-recursos': 'chk-39-optimizar-recursos',
-  'chk-36-test-celulares': 'chk-40-test-celulares',
-  'chk-37-accesibilidad': 'chk-41-accesibilidad',
-  'chk-38-test-formularios': 'chk-42-test-formularios',
-  'chk-39-botones-whatsapp': 'chk-43-botones-whatsapp',
-  'chk-40-dns-configurados': 'chk-44-dns-configurados',
-  'chk-41-backups-automaticos': 'chk-45-backups-automaticos',
-  'chk-42-test-restauracion': 'chk-46-test-restauracion',
-  'chk-43-alertas-caida': 'chk-47-alertas-caida',
-  'chk-44-monitoreo-errores': 'chk-48-monitoreo-errores'
+  'chk-22-cookies-banner': 'chk-27-cookies-banner',
+  'chk-23-terminos-condiciones': 'chk-28-terminos-condiciones',
+  'chk-24-correos-smtp': 'chk-29-correos-smtp',
+  'chk-25-datos-fiscales-b2b': 'chk-30-datos-fiscales-b2b',
+  'chk-26-ssl-https': 'chk-31-ssl-https',
+  'chk-27-datos-sesiones': 'chk-32-datos-sesiones',
+  'chk-28-sin-tokens-js': 'chk-33-sin-tokens-js',
+  'chk-29-vulnerabilidades': 'chk-34-vulnerabilidades',
+  'chk-30-honeypot-antispam': 'chk-35-honeypot-antispam',
+  'chk-31-favicon': 'chk-36-favicon',
+  'chk-32-pagina-404': 'chk-37-pagina-404',
+  'chk-33-pagespeed': 'chk-38-pagespeed',
+  'chk-34-core-web-vitals': 'chk-39-core-web-vitals',
+  'chk-35-optimizar-recursos': 'chk-40-optimizar-recursos',
+  'chk-36-test-celulares': 'chk-41-test-celulares',
+  'chk-37-accesibilidad': 'chk-42-accesibilidad',
+  'chk-38-test-formularios': 'chk-43-test-formularios',
+  'chk-39-botones-whatsapp': 'chk-44-botones-whatsapp',
+  'chk-40-dns-configurados': 'chk-45-dns-configurados',
+  'chk-41-backups-automaticos': 'chk-46-backups-automaticos',
+  'chk-42-test-restauracion': 'chk-47-test-restauracion',
+  'chk-43-alertas-caida': 'chk-48-alertas-caida',
+  'chk-44-monitoreo-errores': 'chk-49-monitoreo-errores',
+  // Migración desde protocolo 48 ítems -> 49 ítems (inserción de #26 is-agentic.com)
+  'chk-26-cookies-banner': 'chk-27-cookies-banner',
+  'chk-27-terminos-condiciones': 'chk-28-terminos-condiciones',
+  'chk-28-correos-smtp': 'chk-29-correos-smtp',
+  'chk-29-datos-fiscales-b2b': 'chk-30-datos-fiscales-b2b',
+  'chk-30-ssl-https': 'chk-31-ssl-https',
+  'chk-31-datos-sesiones': 'chk-32-datos-sesiones',
+  'chk-32-sin-tokens-js': 'chk-33-sin-tokens-js',
+  'chk-33-vulnerabilidades': 'chk-34-vulnerabilidades',
+  'chk-34-honeypot-antispam': 'chk-35-honeypot-antispam',
+  'chk-35-favicon': 'chk-36-favicon',
+  'chk-36-pagina-404': 'chk-37-pagina-404',
+  'chk-37-pagespeed': 'chk-38-pagespeed',
+  'chk-38-core-web-vitals': 'chk-39-core-web-vitals',
+  'chk-39-optimizar-recursos': 'chk-40-optimizar-recursos',
+  'chk-40-test-celulares': 'chk-41-test-celulares',
+  'chk-41-accesibilidad': 'chk-42-accesibilidad',
+  'chk-42-test-formularios': 'chk-43-test-formularios',
+  'chk-43-botones-whatsapp': 'chk-44-botones-whatsapp',
+  'chk-44-dns-configurados': 'chk-45-dns-configurados',
+  'chk-45-backups-automaticos': 'chk-46-backups-automaticos',
+  'chk-46-test-restauracion': 'chk-47-test-restauracion',
+  'chk-47-alertas-caida': 'chk-48-alertas-caida',
+  'chk-48-monitoreo-errores': 'chk-49-monitoreo-errores'
 };
 
 const PLACEHOLDER_VAULT_URLS = new Set([
@@ -404,7 +430,7 @@ function extractQaItemState(i) {
 }
 
 /**
- * Construye el estado real del checklist de QA (48 ítems) para un proyecto
+ * Construye el estado real del checklist de QA (49 ítems) para un proyecto
  * leyendo los almacenes persistidos por SeoLaunchQaModule.jsx sin inventar datos.
  */
 export function buildQaChecklistStatus(proj, { appStateQa = null, filter = 'ALL' } = {}) {
@@ -443,8 +469,9 @@ export function buildQaChecklistStatus(proj, { appStateQa = null, filter = 'ALL'
         if (LEGACY_QA_ID_ALIASES[i.id]) {
           savedMap.set(LEGACY_QA_ID_ALIASES[i.id], st);
         }
+      } else if (i.numero) {
+        savedMap.set(Number(i.numero), st);
       }
-      if (i.numero) savedMap.set(Number(i.numero), st);
       if (i.item) savedMap.set(i.item.toLowerCase().trim(), st);
     }
   }

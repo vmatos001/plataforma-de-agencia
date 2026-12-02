@@ -605,7 +605,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
       // 5. CONTROL DE CALIDAD Y QA (FASE 5)
       {
         name: 'get_qa_checklist',
-        description: 'Lee el estado real del checklist de control de calidad de pre-entrega (48 ítems del módulo 5) para un proyecto desde los almacenes persistidos por la plataforma.',
+        description: 'Lee el estado real del checklist de control de calidad de pre-entrega (49 ítems del módulo 5) para un proyecto desde los almacenes persistidos por la plataforma.',
         inputSchema: {
           type: 'object',
           properties: {
