@@ -1,0 +1,19 @@
+{
+  "name": "Goglite WhatsApp CRM",
+  "short_name": "Goglite WA",
+  "description": "Soporte y CRM WhatsApp en tiempo real vía Meta Cloud API",
+  "start_url": "/wa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#111b21",
+  "theme_color": "#202c33",
+  "icons": [
+    {
+      "src": "/wa-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

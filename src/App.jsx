@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, useMemo, Suspense, lazy } from 'react';
 import { 
   Search, 
   Sparkles, 
@@ -23,9 +23,19 @@ import {
 } from 'lucide-react';
 import AgencyWhiteLabelSettingsModal from './components/AgencyWhiteLabelSettingsModal';
 import { DEFAULT_AGENCY_BRANDING } from './constants/defaultAgencyBranding';
+import { MODULE_IDS, resolveAgencyPresetConfig } from './constants/agencyPresets';
 import UserProfileModal from './components/UserProfileModal';
 import LoginGatekeeper from './components/LoginGatekeeper';
+const MobileWhatsAppApp = lazy(() => import('./components/MobileWhatsAppApp'));
 import { signOutUser } from './services/firebase';
+import {
+  getPublicBrandingCloud,
+  getWorkspaceSettingsCloud,
+  getTeamMembersCloud,
+  subscribeTeamMembersCloud,
+  saveTeamMemberCloud,
+  deleteTeamMemberCloud
+} from './services/firestoreSyncService';
 import { apiClient, clearSessionToken, getSessionToken, subscribeToPlatformEvents } from './services/apiClient';
 import {
   STORAGE_KEYS,
@@ -56,6 +66,96 @@ function ModuleLoadingFallback({ label = 'Cargando módulo...' }) {
     </div>
   );
 }
+
+function Module4MountNotifier({ onMounted }) {
+  useEffect(() => {
+    if (typeof onMounted === 'function') {
+      onMounted();
+    }
+  }, [onMounted]);
+  return null;
+}
+
+const EXCLUDED_USER_IDS = new Set(['user-colab-carlos', 'user-colab-sofia']);
+
+function normalizeUserProfile(u) {
+  if (!u || typeof u !== 'object') return null;
+  const id = String(u.id || u.uid || u.email || `user-${Date.now()}`).trim();
+  if (!id || EXCLUDED_USER_IDS.has(id)) return null;
+  const nombre = u.nombre || u.name || u.displayName || 'Colaborador';
+  const rol = u.rol || u.role || 'colaborador';
+  const costoPorHora = Number(u.costoPorHora ?? u.hourlyRate ?? 25);
+  const capacidadSemanalHoras = Number(u.capacidadSemanalHoras ?? u.capacityHoursPerWeek ?? 40);
+  const safeCost = Number.isFinite(costoPorHora) && costoPorHora >= 0 ? costoPorHora : 25;
+  const safeCap = Number.isFinite(capacidadSemanalHoras) && capacidadSemanalHoras > 0 ? capacidadSemanalHoras : 40;
+  return {
+    ...u,
+    id,
+    nombre,
+    name: nombre,
+    rol,
+    role: rol,
+    cargo: u.cargo || (rol === 'admin' ? 'Director & Estratega Digital' : 'Colaborador de Agencia'),
+    costoPorHora: safeCost,
+    hourlyRate: safeCost,
+    capacidadSemanalHoras: safeCap,
+    capacityHoursPerWeek: safeCap,
+    permisos: Array.isArray(u.permisos) ? u.permisos : [],
+    avatar: u.avatar || nombre.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase() || 'U'
+  };
+}
+
+function mergeUsersLists(backendUsers = [], cloudUsers = []) {
+  const byKey = new Map();
+  const addOrMerge = (raw, preferIncoming = false) => {
+    const norm = normalizeUserProfile(raw);
+    if (!norm) return;
+    const emailKey = norm.email ? norm.email.toLowerCase().trim() : '';
+    const existing = byKey.get(norm.id) || (emailKey ? byKey.get(`email:${emailKey}`) : null);
+    if (!existing) {
+      byKey.set(norm.id, norm);
+      if (emailKey) byKey.set(`email:${emailKey}`, norm);
+      return;
+    }
+    const merged = preferIncoming
+      ? {
+          ...existing,
+          ...norm,
+          id: existing.id || norm.id,
+          permisos: Array.isArray(norm.permisos) && norm.permisos.length > 0 ? norm.permisos : existing.permisos,
+          mfaActivo: existing.mfaActivo ?? norm.mfaActivo
+        }
+      : {
+          ...norm,
+          ...existing,
+          id: existing.id || norm.id,
+          permisos: Array.isArray(existing.permisos) && existing.permisos.length > 0 ? existing.permisos : norm.permisos,
+          mfaActivo: existing.mfaActivo ?? norm.mfaActivo
+        };
+    byKey.set(merged.id, merged);
+    if (emailKey) byKey.set(`email:${emailKey}`, merged);
+  };
+
+  (Array.isArray(backendUsers) ? backendUsers : []).forEach(u => addOrMerge(u, false));
+  (Array.isArray(cloudUsers) ? cloudUsers : []).forEach(u => addOrMerge(u, true));
+
+  const unique = new Map();
+  for (const val of byKey.values()) {
+    if (val && val.id) unique.set(val.id, val);
+  }
+  return Array.from(unique.values());
+}
+
+const SIDEBAR_MODULE_META = {
+  lead_scrapper: { navId: 'lead_scrapper', icon: Zap, title: 'Lead Scrapper (Outbound)' },
+  crm_portal: { navId: 'crm_portal', icon: Kanban, title: 'CRM & WhatsApp Web' },
+  presupuestos: { navId: 'presupuestos', icon: FileText, title: 'Presupuestos & Contratos SOW' },
+  desarrollo_prd: { navId: 'desarrollo_prd', icon: Layout, title: 'Centro Desarrollo & PRD' },
+  seo_motor: { navId: 'seo_motor', icon: ShieldCheck, title: 'Launch QA & Control de Calidad' },
+  headless_cms: { navId: 'headless_cms', icon: Globe, title: 'Hub Headless CMS' },
+  playbooks_manual: { navId: 'playbooks_manual', icon: BookOpen, title: 'Manual Operativo, Playbooks & Kaizen' },
+  finanzas: { navId: 'gestion_rentabilidad', icon: DollarSign, title: 'Rentabilidad & P&L (Exclusivo Admin)' }
+};
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -125,6 +225,13 @@ export default function App() {
     return null;
   });
 
+  const [isMobileWaMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return /^\/wa(\/|$)/.test(window.location.pathname);
+    }
+    return false;
+  });
+
   const [activeModule, setActiveModule] = useState(() => {
     const saved = getLocalItem(STORAGE_KEYS.ACTIVE_MODULE);
     if (saved === 'contratos_onboarding') return 'presupuestos';
@@ -177,6 +284,39 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
   const [usersList, setUsersList] = useState([]);
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const backendUsersRef = useRef([]);
+  const cloudUsersRef = useRef([]);
+  const pendingModule4OpenRef = useRef(null);
+
+  const presetConfig = useMemo(() => resolveAgencyPresetConfig(agencySettings), [agencySettings]);
+
+  const visibleSidebarModules = useMemo(() => {
+    const isAdminUser = currentUser?.rol === 'admin';
+    const userPerms = Array.isArray(currentUser?.permisos) ? currentUser.permisos : null;
+
+    return MODULE_IDS.reduce((acc, modId) => {
+      const modConf = presetConfig.modules?.[modId] || { enabled: true, customLabel: modId };
+      if (modConf.enabled === false) return acc;
+
+      const meta = SIDEBAR_MODULE_META[modId];
+      if (!meta) return acc;
+
+      // Rol no-admin: nunca ve finanzas y respeta permisos explícitos
+      if (!isAdminUser) {
+        if (modId === 'finanzas') return acc;
+        if (userPerms && !userPerms.includes(modId)) return acc;
+      }
+
+      acc.push({
+        id: modId,
+        navId: meta.navId,
+        icon: meta.icon,
+        title: meta.title,
+        label: modConf.customLabel || meta.title
+      });
+      return acc;
+    }, []);
+  }, [presetConfig, currentUser]);
 
   // Protocolo de Seguridad de Sesiones (NIST SP 800-63B / OWASP)
   const SESSION_POLICIES = {
@@ -337,11 +477,30 @@ export default function App() {
     });
   };
 
+  const activeModuleRef = useRef(activeModule);
+  useEffect(() => {
+    activeModuleRef.current = activeModule;
+  }, [activeModule]);
+
+  useEffect(() => {
+    if (!isAuthenticatedSession || visibleSidebarModules.length === 0) return;
+    const isAllowed = visibleSidebarModules.some(m => m.navId === activeModule);
+    if (!isAllowed && activeModule !== 'gestion_rentabilidad') {
+      const preferred = visibleSidebarModules.find(m => m.navId === 'desarrollo_prd') || visibleSidebarModules[0];
+      if (preferred) setActiveModule(preferred.navId);
+    }
+  }, [isAuthenticatedSession, visibleSidebarModules, activeModule]);
+
   useEffect(() => {
     if (!isAuthenticatedSession) return;
 
     fetchAgencySettings();
     fetchUsers();
+
+    const unsubscribeTeam = subscribeTeamMembersCloud((cloudMembers) => {
+      cloudUsersRef.current = Array.isArray(cloudMembers) ? cloudMembers : [];
+      setUsersList(mergeUsersLists(backendUsersRef.current, cloudUsersRef.current));
+    });
 
     // Suscripción al Canal SSE en Tiempo Real (Server-Sent Events autenticado - M-06)
     const unsubscribeSSE = subscribeToPlatformEvents((event) => {
@@ -362,18 +521,65 @@ export default function App() {
         setAgencySettings(prev => ({
           ...prev,
           ...e.detail,
-          logoUrl: e.detail.logoUrl || prev.logoUrl
+          logoUrl: e.detail.logoUrl || e.detail.logoInlineDataUrl || prev.logoUrl
         }));
       }
     };
+
+    // Navegación programática entre módulos (ej. Contratos -> Módulo 4 Aprovisionamiento)
+    const handleNavigateModule = (e) => {
+      const detail = e?.detail || {};
+      const targetModule = detail.moduleId || detail.module;
+      if (!targetModule) return;
+
+      if (detail.initialTab && targetModule === 'presupuestos') {
+        setPresupuestosInitialTab(detail.initialTab);
+      }
+      if (detail.initialTab && targetModule === 'seo_motor') {
+        setSeoInitialTab(detail.initialTab);
+      }
+
+      if (targetModule === 'desarrollo_prd' && (detail.proyectoId || detail.openTemplatesModal)) {
+        const openPayload = {
+          proyectoId: detail.proyectoId || null,
+          openTemplatesModal: Boolean(detail.openTemplatesModal),
+          templateId: detail.templateId || null,
+          timestamp: Date.now()
+        };
+        if (activeModuleRef.current === 'desarrollo_prd') {
+          window.dispatchEvent(new CustomEvent('goglite_open_module4_project', { detail: openPayload }));
+        } else {
+          pendingModule4OpenRef.current = openPayload;
+        }
+      }
+
+      setActiveModule(targetModule);
+    };
+
     window.addEventListener('goglite_agency_settings_updated', handleSettingsUpdated);
+    window.addEventListener('goglite_navigate_module', handleNavigateModule);
     return () => {
+      unsubscribeTeam();
       unsubscribeSSE();
       window.removeEventListener('goglite_agency_settings_updated', handleSettingsUpdated);
+      window.removeEventListener('goglite_navigate_module', handleNavigateModule);
     };
   }, [isAuthenticatedSession]);
 
   const fetchPublicBranding = async () => {
+    try {
+      const cloudBranding = await getPublicBrandingCloud().catch(() => null);
+      if (cloudBranding && typeof cloudBranding === 'object') {
+        const storedLogo = localStorage.getItem('goglite_agency_logo');
+        const storedLogoDocs = localStorage.getItem('goglite_agency_logo_docs');
+        setAgencySettings(prev => ({
+          ...prev,
+          ...cloudBranding,
+          logoUrl: cloudBranding.logoUrl || cloudBranding.logoInlineDataUrl || prev.logoUrl || storedLogo || DEFAULT_AGENCY_BRANDING.logoUrl,
+          logoDocumentosUrl: cloudBranding.logoDocumentosUrl || prev.logoDocumentosUrl || storedLogoDocs || ''
+        }));
+      }
+    } catch {}
     try {
       const res = await apiClient.get('/api/agency/branding');
       const cType = res.headers.get('content-type') || '';
@@ -391,38 +597,77 @@ export default function App() {
   };
 
   const fetchAgencySettings = async () => {
+    const storedLogo = localStorage.getItem('goglite_agency_logo');
+    const storedLogoDocs = localStorage.getItem('goglite_agency_logo_docs');
+    let cloudSettings = null;
+
+    try {
+      const [wsSettings, pubBranding] = await Promise.all([
+        getWorkspaceSettingsCloud().catch(() => null),
+        getPublicBrandingCloud().catch(() => null)
+      ]);
+      if (pubBranding || wsSettings) {
+        cloudSettings = {
+          ...(pubBranding || {}),
+          ...(wsSettings || {})
+        };
+      }
+    } catch {}
+
+    let backendSettings = null;
     try {
       const res = await apiClient.get('/api/agency/settings');
       const cType = res.headers.get('content-type') || '';
       if (res.ok && cType.includes('application/json')) {
         const data = await res.json();
         if (data && typeof data === 'object') {
-          const storedLogo = localStorage.getItem('goglite_agency_logo');
-          const storedLogoDocs = localStorage.getItem('goglite_agency_logo_docs');
-          const merged = {
-            ...data,
-            logoUrl: data.logoUrl || storedLogo || DEFAULT_AGENCY_BRANDING.logoUrl,
-            logoDocumentosUrl: data.logoDocumentosUrl || storedLogoDocs || ''
-          };
-          setAgencySettings(merged);
-          setLocalItem(STORAGE_KEYS.AGENCY_SETTINGS, merged);
+          backendSettings = data;
         }
       }
     } catch {
-      console.warn('[App] Usando configuración de agencia local persistida');
+      console.warn('[App] Usando configuración de agencia local/cloud persistida');
+    }
+
+    if (cloudSettings || backendSettings) {
+      const merged = {
+        ...DEFAULT_AGENCY_BRANDING,
+        ...(backendSettings || {}),
+        ...(cloudSettings || {}),
+        logoUrl:
+          cloudSettings?.logoUrl ||
+          cloudSettings?.logoInlineDataUrl ||
+          backendSettings?.logoUrl ||
+          storedLogo ||
+          DEFAULT_AGENCY_BRANDING.logoUrl,
+        logoDocumentosUrl:
+          cloudSettings?.logoDocumentosUrl ||
+          backendSettings?.logoDocumentosUrl ||
+          storedLogoDocs ||
+          ''
+      };
+      setAgencySettings(merged);
+      setLocalItem(STORAGE_KEYS.AGENCY_SETTINGS, merged);
     }
   };
 
   const fetchUsers = async () => {
     try {
-      const res = await apiClient.get('/api/users');
-      const cType = res.headers.get('content-type') || '';
-      if (res.ok && cType.includes('application/json')) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          const cleaned = data.filter(u => u.id !== 'user-colab-carlos' && u.id !== 'user-colab-sofia');
-          setUsersList(cleaned);
-        }
+      const [backendRes, cloudMembers] = await Promise.all([
+        apiClient.get('/api/users').catch(() => null),
+        getTeamMembersCloud().catch(() => [])
+      ]);
+
+      let backendData = [];
+      if (backendRes && backendRes.ok && (backendRes.headers.get('content-type') || '').includes('application/json')) {
+        const parsed = await backendRes.json().catch(() => []);
+        if (Array.isArray(parsed)) backendData = parsed;
+      }
+
+      backendUsersRef.current = backendData;
+      cloudUsersRef.current = Array.isArray(cloudMembers) ? cloudMembers : [];
+      const merged = mergeUsersLists(backendUsersRef.current, cloudUsersRef.current);
+      if (merged.length > 0) {
+        setUsersList(merged);
       }
     } catch {
       console.warn('[App] Usando lista de usuarios local persistida');
@@ -464,35 +709,92 @@ export default function App() {
   };
 
   const handleCreateCollaborator = async (colabData) => {
+    let createdUser = null;
     try {
       const res = await apiClient.post('/api/users/collaborator', colabData);
       if (res.ok) {
         const result = await res.json();
         if (result.user) {
-          setUsersList(prev => [...prev, result.user]);
+          createdUser = result.user;
         }
       }
     } catch (err) {
       console.warn('Create colab error:', err);
+    }
+
+    const normalized = normalizeUserProfile(
+      createdUser || {
+        ...colabData,
+        id: `colab-${Date.now()}`,
+        rol: colabData.rol || 'colaborador'
+      }
+    );
+
+    if (normalized) {
+      await saveTeamMemberCloud({
+        id: normalized.id,
+        name: normalized.nombre,
+        displayName: normalized.nombre,
+        nombre: normalized.nombre,
+        email: normalized.email || '',
+        role: normalized.rol,
+        rol: normalized.rol,
+        cargo: normalized.cargo,
+        hourlyRate: normalized.costoPorHora,
+        costoPorHora: normalized.costoPorHora,
+        capacidadSemanalHoras: normalized.capacidadSemanalHoras,
+        capacityHoursPerWeek: normalized.capacidadSemanalHoras,
+        capacityMinutesPerDay: Math.round((normalized.capacidadSemanalHoras / 5) * 60),
+        permisos: normalized.permisos,
+        avatar: normalized.avatar,
+        active: true
+      }).catch(() => {});
+
+      setUsersList(prev => mergeUsersLists(prev, [normalized]));
     }
   };
 
   const handleDeleteCollaborator = async (userId) => {
     try {
       setUsersList(prev => prev.filter(u => u.id !== userId));
-      await apiClient.delete(`/api/users/${userId}`);
+      backendUsersRef.current = backendUsersRef.current.filter(u => u.id !== userId);
+      cloudUsersRef.current = cloudUsersRef.current.filter(u => u.id !== userId);
+      await Promise.allSettled([
+        apiClient.delete(`/api/users/${userId}`),
+        deleteTeamMemberCloud(userId)
+      ]);
     } catch (err) {
       console.warn('Delete colab local fallback:', err);
     }
   };
 
   const handleUpdateCurrentUser = async (updates) => {
-    const updated = { ...currentUser, ...updates };
+    const updated = normalizeUserProfile({ ...currentUser, ...updates });
+    if (!updated) return;
     setCurrentUser(updated);
     setLocalItem(STORAGE_KEYS.CURRENT_USER, updated);
-    setUsersList(prev => prev.map(u => u.id === updated.id ? { ...u, ...updates } : u));
+    setUsersList(prev => prev.map(u => u.id === updated.id ? { ...u, ...updated } : u));
     try {
-      await apiClient.patch(`/api/users/${updated.id}`, updates);
+      await Promise.allSettled([
+        apiClient.patch(`/api/users/${updated.id}`, updates),
+        saveTeamMemberCloud({
+          id: updated.id,
+          name: updated.nombre,
+          displayName: updated.nombre,
+          nombre: updated.nombre,
+          email: updated.email || '',
+          role: updated.rol,
+          rol: updated.rol,
+          cargo: updated.cargo,
+          hourlyRate: updated.costoPorHora,
+          costoPorHora: updated.costoPorHora,
+          capacidadSemanalHoras: updated.capacidadSemanalHoras,
+          capacityHoursPerWeek: updated.capacidadSemanalHoras,
+          permisos: updated.permisos,
+          avatar: updated.avatar,
+          active: true
+        })
+      ]);
     } catch (err) {
       console.warn('Update user profile local save:', err);
     }
@@ -581,6 +883,23 @@ export default function App() {
         onUpdateUserMfa={handleUpdateUserMfa}
         sessionExpiredNotice={sessionExpiredNotice}
       />
+    );
+  }
+
+  // Modo App Móvil WhatsApp Standalone (/wa) — PWA ligera a pantalla completa
+  if (isMobileWaMode) {
+    return (
+      <ErrorBoundary>
+        <Suspense
+          fallback={
+            <div className="h-[100dvh] bg-[#111b21] text-[#8696a0] flex items-center justify-center text-sm">
+              Cargando WhatsApp CRM...
+            </div>
+          }
+        >
+          <MobileWhatsAppApp />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 
@@ -684,8 +1003,8 @@ export default function App() {
           <div className="space-y-3">
             <div className={`flex items-center pb-2 border-b border-slate-800/80 ${isSidebarCollapsed ? 'justify-center' : 'justify-between px-1'}`}>
               {!isSidebarCollapsed && (
-                <div className="text-[10px] uppercase font-mono tracking-wider text-slate-500">
-                  7 Fases de Agencia
+                <div className="text-[10px] uppercase font-mono tracking-wider text-slate-500" title={presetConfig.label}>
+                  {visibleSidebarModules.length} Módulos Activos
                 </div>
               )}
               <button
@@ -701,140 +1020,34 @@ export default function App() {
               </button>
             </div>
 
-            {/* Selector de Fases */}
+            {/* Selector de Fases Dinámico según Preset & Permisos */}
             <div className="space-y-1">
-              {/* Lead Scrapper */}
-              <button
-                onClick={() => setActiveModule('lead_scrapper')}
-                title="Lead Scrapper (Outbound)"
-                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center p-2' : 'justify-between px-2.5 py-1.5'} rounded-lg text-xs font-semibold transition-all relative ${
-                  activeModule === 'lead_scrapper'
-                    ? 'bg-orange-600/20 text-orange-400 border border-orange-500/30'
-                    : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <Zap className="w-3.5 h-3.5" />
-                  {!isSidebarCollapsed && <span>Lead Scrapper</span>}
-                </div>
-              </button>
-
-              {/* CRM & WhatsApp */}
-              <button
-                onClick={() => setActiveModule('crm_portal')}
-                title="CRM & WhatsApp Web"
-                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center p-2' : 'justify-between px-2.5 py-1.5'} rounded-lg text-xs font-semibold transition-all relative ${
-                  activeModule === 'crm_portal'
-                    ? 'bg-orange-600/20 text-orange-400 border border-orange-500/30'
-                    : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <Kanban className="w-3.5 h-3.5" />
-                  {!isSidebarCollapsed && <span>CRM & WhatsApp</span>}
-                </div>
-              </button>
-
-              {/* Presupuestos & Contratos */}
-              <button
-                onClick={() => {
-                  setActiveModule('presupuestos');
-                  setPresupuestosInitialTab('presupuestos');
-                }}
-                title="Presupuestos & Contratos SOW"
-                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center p-2' : 'justify-between px-2.5 py-1.5'} rounded-lg text-xs font-semibold transition-all relative ${
-                  activeModule === 'presupuestos'
-                    ? 'bg-orange-600/20 text-orange-400 border border-orange-500/30'
-                    : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <FileText className="w-3.5 h-3.5" />
-                  {!isSidebarCollapsed && <span>Presupuestos</span>}
-                </div>
-              </button>
-
-              {/* Centro Desarrollo & PRD */}
-              <button
-                onClick={() => setActiveModule('desarrollo_prd')}
-                title="Centro Desarrollo & PRD"
-                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center p-2' : 'justify-between px-2.5 py-1.5'} rounded-lg text-xs font-semibold transition-all relative ${
-                  activeModule === 'desarrollo_prd'
-                    ? 'bg-orange-600/20 text-orange-400 border border-orange-500/30'
-                    : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <Layout className="w-3.5 h-3.5" />
-                  {!isSidebarCollapsed && <span>Desarrollo & PRD</span>}
-                </div>
-              </button>
-
-              {/* Control de Calidad Launch QA */}
-              <button
-                onClick={() => {
-                  setActiveModule('seo_motor');
-                }}
-                title="Launch QA & Control de Calidad"
-                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center p-2' : 'justify-between px-2.5 py-1.5'} rounded-lg text-xs font-semibold transition-all relative ${
-                  activeModule === 'seo_motor'
-                    ? 'bg-orange-600/20 text-orange-400 border border-orange-500/30'
-                    : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  {!isSidebarCollapsed && <span>Launch QA & Calidad</span>}
-                </div>
-              </button>
-
-              {/* Hub Headless CMS */}
-              <button
-                onClick={() => setActiveModule('headless_cms')}
-                title="Hub Headless CMS"
-                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center p-2' : 'justify-between px-2.5 py-1.5'} rounded-lg text-xs font-semibold transition-all relative ${
-                  activeModule === 'headless_cms'
-                    ? 'bg-orange-600/20 text-orange-400 border border-orange-500/30'
-                    : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <Globe className="w-3.5 h-3.5" />
-                  {!isSidebarCollapsed && <span>Headless CMS</span>}
-                </div>
-              </button>
-
-              {/* Manual Operativo & Playbooks Kaizen */}
-              <button
-                onClick={() => setActiveModule('playbooks_manual')}
-                title="Manual Operativo, Playbooks & Kaizen"
-                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center p-2' : 'justify-between px-2.5 py-1.5'} rounded-lg text-xs font-semibold transition-all relative ${
-                  activeModule === 'playbooks_manual'
-                    ? 'bg-orange-600/20 text-orange-400 border border-orange-500/30'
-                    : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <BookOpen className="w-3.5 h-3.5" />
-                  {!isSidebarCollapsed && <span>Manual & Playbooks</span>}
-                </div>
-              </button>
-
-              {/* Rentabilidad & P&L */}
-              <button
-                onClick={() => setActiveModule('gestion_rentabilidad')}
-                title="Rentabilidad & P&L (Exclusivo Admin)"
-                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center p-2' : 'justify-between px-2.5 py-1.5'} rounded-lg text-xs font-semibold transition-all relative ${
-                  activeModule === 'gestion_rentabilidad'
-                    ? 'bg-orange-600/20 text-orange-400 border border-orange-500/30'
-                    : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <DollarSign className="w-3.5 h-3.5" />
-                  {!isSidebarCollapsed && <span>Rentabilidad & P&L</span>}
-                </div>
-              </button>
+              {visibleSidebarModules.map((mod) => {
+                const Icon = mod.icon;
+                const isActive = activeModule === mod.navId;
+                return (
+                  <button
+                    key={mod.id}
+                    onClick={() => {
+                      setActiveModule(mod.navId);
+                      if (mod.navId === 'presupuestos') {
+                        setPresupuestosInitialTab('presupuestos');
+                      }
+                    }}
+                    title={mod.title}
+                    className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center p-2' : 'justify-between px-2.5 py-1.5'} rounded-lg text-xs font-semibold transition-all relative ${
+                      isActive
+                        ? 'bg-orange-600/20 text-orange-400 border border-orange-500/30'
+                        : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      {!isSidebarCollapsed && <span className="truncate">{mod.label}</span>}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Sub-nav for Lead Scrapper (cuando expandido) */}
@@ -964,7 +1177,25 @@ export default function App() {
                 }}
               />
             ) : activeModule === 'desarrollo_prd' ? (
-              <CentroDesarrolloPrdModule selectedCountry={selectedCountry} />
+              <>
+                <CentroDesarrolloPrdModule
+                  selectedCountry={selectedCountry}
+                  currentUser={currentUser}
+                  usersList={usersList}
+                  agencySettings={agencySettings}
+                />
+                <Module4MountNotifier
+                  onMounted={() => {
+                    if (pendingModule4OpenRef.current) {
+                      const payload = pendingModule4OpenRef.current;
+                      pendingModule4OpenRef.current = null;
+                      setTimeout(() => {
+                        window.dispatchEvent(new CustomEvent('goglite_open_module4_project', { detail: payload }));
+                      }, 0);
+                    }
+                  }}
+                />
+              </>
             ) : activeModule === 'seo_motor' ? (
               <MotorSeoQaModule
                 selectedCountry={selectedCountry}

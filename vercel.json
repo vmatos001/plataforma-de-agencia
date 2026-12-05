@@ -11,6 +11,14 @@
     {
       "source": "/mcp/(.*)",
       "destination": "/api/index.js"
+    },
+    {
+      "source": "/wa",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/wa/(.*)",
+      "destination": "/index.html"
     }
   ],
   "headers": [
