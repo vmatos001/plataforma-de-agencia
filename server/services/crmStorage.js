@@ -382,20 +382,49 @@ export function addWhatsAppMessage(id, messageData) {
   }
 
   const now = new Date();
-  const timeStr = `${now.getDate()} ${['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][now.getMonth()]} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const nowIso = messageData.timestampIso || now.toISOString();
+  const dateObj = new Date(nowIso);
+  const safeDate = Number.isNaN(dateObj.getTime()) ? now : dateObj;
+  const timeStr = `${safeDate.getDate()} ${['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][safeDate.getMonth()]} ${String(safeDate.getHours()).padStart(2, '0')}:${String(safeDate.getMinutes()).padStart(2, '0')}`;
+
+  if (messageData.metaMessageId) {
+    const exists = (leads[idx].whatsappData.mensajes || []).some(
+      m => m.metaMessageId && m.metaMessageId === messageData.metaMessageId
+    );
+    if (exists) {
+      return leads[idx];
+    }
+  }
 
   const nuevoMsg = {
-    id: 'wa-msg-' + Date.now(),
+    id: messageData.id || 'wa-msg-' + Date.now(),
     emisor: messageData.emisor || 'agencia', // 'agencia' | 'cliente'
     texto: messageData.texto || '',
     tipo: messageData.tipo || 'texto',
+    origen: messageData.origen || 'crm',
     fechaHora: timeStr,
-    leido: true
+    timestampIso: safeDate.toISOString(),
+    leido: messageData.emisor === 'cliente' ? Boolean(messageData.leido) : true,
+    ...(messageData.metaMessageId ? { metaMessageId: messageData.metaMessageId } : {}),
+    ...(messageData.status ? { status: messageData.status } : {})
   };
 
   leads[idx].whatsappData.mensajes.push(nuevoMsg);
-  leads[idx].whatsappData.ultimoMensajeFecha = now.toISOString().split('T')[0];
-  leads[idx].actualizadoEn = now.toISOString().split('T')[0];
+  leads[idx].whatsappData.ultimoMensajeFecha = safeDate.toISOString().split('T')[0];
+  if (nuevoMsg.emisor === 'cliente') {
+    leads[idx].whatsappData.lastInboundAt = safeDate.toISOString();
+    leads[idx].whatsappData.unreadCount = (leads[idx].whatsappData.unreadCount || 0) + 1;
+    if (messageData.metaMessageId) {
+      leads[idx].whatsappData.lastInboundMetaMsgId = messageData.metaMessageId;
+    }
+  } else {
+    leads[idx].whatsappData.lastOutboundAt = safeDate.toISOString();
+    leads[idx].whatsappData.unreadCount = 0;
+  }
+  if (messageData.metaWaId) {
+    leads[idx].whatsappData.metaWaId = messageData.metaWaId;
+  }
+  leads[idx].actualizadoEn = safeDate.toISOString().split('T')[0];
 
   // Also register an activity interaction in the lead's history
   if (!leads[idx].interacciones) leads[idx].interacciones = [];
@@ -557,5 +586,129 @@ export async function addCrmInteractionAsync(id, interaction) {
 
   await syncLeadToCloud(lead, { strict: true });
   return lead;
+}
+
+export async function addWhatsAppMessageAsync(id, messageData) {
+  if (hasLocalCrmFile()) {
+    return addWhatsAppMessage(id, messageData);
+  }
+
+  const lead = await fetchCrmLeadByIdFromCloud(id);
+  if (!lead) return null;
+
+  if (!lead.whatsappData || !Array.isArray(lead.whatsappData.mensajes)) {
+    lead.whatsappData = {
+      telefono: lead.telefono || '',
+      temperatura: lead.temperatura || 'tibio',
+      estadoSeguimiento: 'en_dialogo',
+      ultimoMensajeFecha: new Date().toISOString().split('T')[0],
+      handoffMode: 'ai',
+      unreadCount: 0,
+      mensajes: [],
+      ...(lead.whatsappData || {})
+    };
+  }
+
+  if (messageData.metaMessageId) {
+    const exists = lead.whatsappData.mensajes.some(
+      m => m.metaMessageId && m.metaMessageId === messageData.metaMessageId
+    );
+    if (exists) {
+      return lead;
+    }
+  }
+
+  const now = new Date();
+  const dateObj = messageData.timestampIso ? new Date(messageData.timestampIso) : now;
+  const safeDate = Number.isNaN(dateObj.getTime()) ? now : dateObj;
+  const timeStr = `${safeDate.getDate()} ${['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'][safeDate.getMonth()]} ${String(safeDate.getHours()).padStart(2, '0')}:${String(safeDate.getMinutes()).padStart(2, '0')}`;
+
+  const nuevoMsg = {
+    id: messageData.id || 'wa-msg-' + Date.now(),
+    emisor: messageData.emisor || 'agencia',
+    texto: messageData.texto || '',
+    tipo: messageData.tipo || 'texto',
+    origen: messageData.origen || 'meta_cloud_api',
+    fechaHora: timeStr,
+    timestampIso: safeDate.toISOString(),
+    leido: messageData.emisor === 'cliente' ? Boolean(messageData.leido) : true,
+    ...(messageData.metaMessageId ? { metaMessageId: messageData.metaMessageId } : {}),
+    ...(messageData.status ? { status: messageData.status } : {})
+  };
+
+  lead.whatsappData.mensajes.push(nuevoMsg);
+  lead.whatsappData.ultimoMensajeFecha = safeDate.toISOString().split('T')[0];
+
+  if (nuevoMsg.emisor === 'cliente') {
+    lead.whatsappData.lastInboundAt = safeDate.toISOString();
+    lead.whatsappData.unreadCount = (lead.whatsappData.unreadCount || 0) + 1;
+    if (messageData.metaMessageId) {
+      lead.whatsappData.lastInboundMetaMsgId = messageData.metaMessageId;
+    }
+  } else {
+    lead.whatsappData.lastOutboundAt = safeDate.toISOString();
+    lead.whatsappData.unreadCount = 0;
+  }
+  if (messageData.metaWaId) {
+    lead.whatsappData.metaWaId = messageData.metaWaId;
+  }
+
+  lead.actualizadoEn = safeDate.toISOString().split('T')[0];
+
+  if (!Array.isArray(lead.interacciones)) lead.interacciones = [];
+  lead.interacciones.unshift({
+    id: 'int-wa-' + Date.now(),
+    tipo: 'whatsapp',
+    fecha: safeDate.toISOString().split('T')[0],
+    titulo: nuevoMsg.emisor === 'agencia' ? 'Mensaje Enviado por WhatsApp (Meta API)' : 'Mensaje Recibido de Cliente (WhatsApp)',
+    detalle: (nuevoMsg.texto || '').substring(0, 140) + ((nuevoMsg.texto || '').length > 140 ? '...' : ''),
+    proximoPaso: messageData.proximoPaso || 'Continuar atención / soporte',
+    fechaProximoPaso: ''
+  });
+
+  await syncLeadToCloud(lead, { strict: true });
+  return lead;
+}
+
+export async function updateWhatsAppLeadMetaAsync(id, meta = {}) {
+  const lead = await getCrmLeadByIdAsync(id);
+  if (!lead) return null;
+
+  if (!lead.whatsappData) {
+    lead.whatsappData = {
+      telefono: lead.telefono || '',
+      temperatura: lead.temperatura || 'tibio',
+      estadoSeguimiento: 'en_dialogo',
+      ultimoMensajeFecha: new Date().toISOString().split('T')[0],
+      handoffMode: 'ai',
+      unreadCount: 0,
+      mensajes: []
+    };
+  }
+
+  if (meta.temperatura) lead.whatsappData.temperatura = meta.temperatura;
+  if (meta.estadoSeguimiento) lead.whatsappData.estadoSeguimiento = meta.estadoSeguimiento;
+  if (meta.telefono) {
+    lead.whatsappData.telefono = meta.telefono;
+    lead.telefono = meta.telefono;
+  }
+  if (meta.etapa) lead.etapa = meta.etapa;
+  if (meta.handoffMode === 'ai' || meta.handoffMode === 'human') {
+    lead.whatsappData.handoffMode = meta.handoffMode;
+    lead.whatsappData.handoffUpdatedAt = new Date().toISOString();
+  }
+  if (typeof meta.handoffReason === 'string') {
+    lead.whatsappData.handoffReason = meta.handoffReason.trim().slice(0, 300);
+  }
+  if (typeof meta.unreadCount === 'number') {
+    lead.whatsappData.unreadCount = Math.max(0, meta.unreadCount);
+  }
+  if (typeof meta.resumenEjecutivo === 'string') {
+    lead.whatsappData.resumenEjecutivo = meta.resumenEjecutivo;
+    lead.resumenEjecutivo = meta.resumenEjecutivo;
+  }
+
+  lead.actualizadoEn = new Date().toISOString().split('T')[0];
+  return await saveCrmLeadAsync(lead);
 }
 

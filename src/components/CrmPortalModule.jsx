@@ -607,6 +607,157 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
 
   const [backendOfflineNotice, setBackendOfflineNotice] = useState(null);
 
+  // Estados de Meta WhatsApp Cloud API (Opción 2: Candado 24h + Escalado Humano + Envío Oficial)
+  const [metaWaStatus, setMetaWaStatus] = useState({
+    configured: false,
+    webhookPath: '/api/webhooks/meta-whatsapp',
+    missingVars: [],
+    settings: {
+      strict24hWindowGuard: true,
+      safetyMarginMinutes: 5,
+      autoCreateLeads: true,
+      escalationPhone: ''
+    }
+  });
+  const [metaWaMessageInput, setMetaWaMessageInput] = useState('');
+  const [isSendingMetaWa, setIsSendingMetaWa] = useState(false);
+  const [metaWaError, setMetaWaError] = useState(null);
+  const [isUpdatingMetaSettings, setIsUpdatingMetaSettings] = useState(false);
+
+  const computeClient24hWindow = (lead, safetyMarginMinutes = 5) => {
+    const wa = lead?.whatsappData || {};
+    let lastInboundIso = wa.lastInboundAt || null;
+    if (!lastInboundIso && Array.isArray(wa.mensajes)) {
+      for (let i = wa.mensajes.length - 1; i >= 0; i--) {
+        if (wa.mensajes[i]?.emisor === 'cliente' && wa.mensajes[i]?.timestampIso) {
+          lastInboundIso = wa.mensajes[i].timestampIso;
+          break;
+        }
+      }
+    }
+    if (!lastInboundIso) {
+      return { isOpen: false, remainingMinutes: 0, label: 'Sin mensaje entrante reciente' };
+    }
+    const inboundMs = new Date(lastInboundIso).getTime();
+    if (Number.isNaN(inboundMs)) {
+      return { isOpen: false, remainingMinutes: 0, label: 'Ventana expirada' };
+    }
+    const cutoffMs = inboundMs + 24 * 60 * 60 * 1000 - Math.max(0, Number(safetyMarginMinutes) || 0) * 60 * 1000;
+    const remainingMs = Math.max(0, cutoffMs - Date.now());
+    const remainingMinutes = Math.floor(remainingMs / 60000);
+    const isOpen = Date.now() < cutoffMs;
+    const hrs = Math.floor(remainingMinutes / 60);
+    const mins = remainingMinutes % 60;
+    return {
+      isOpen,
+      remainingMinutes,
+      label: isOpen ? `${hrs}h ${mins}m restantes` : 'Ventana de 24h expirada'
+    };
+  };
+
+  const fetchMetaWaStatus = async () => {
+    try {
+      const res = await fetch(getBackendEndpoint('/api/whatsapp/meta/status'), { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        setMetaWaStatus(prev => ({
+          ...prev,
+          ...data,
+          settings: { ...prev.settings, ...(data.settings || {}) }
+        }));
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    fetchMetaWaStatus();
+  }, []);
+
+  const handleToggleStrict24hGuard = async () => {
+    const nextVal = !(metaWaStatus.settings?.strict24hWindowGuard ?? true);
+    setIsUpdatingMetaSettings(true);
+    setMetaWaStatus(prev => ({
+      ...prev,
+      settings: { ...prev.settings, strict24hWindowGuard: nextVal }
+    }));
+    try {
+      const res = await fetch(getBackendEndpoint('/api/whatsapp/meta/settings'), {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ strict24hWindowGuard: nextVal })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.settings) {
+          setMetaWaStatus(prev => ({ ...prev, settings: data.settings }));
+        }
+        setWaNotice(nextVal ? '🔒 Candado de ventana 24h Meta ACTIVADO' : '⚠️ Candado de ventana 24h Meta DESACTIVADO');
+        setTimeout(() => setWaNotice(null), 3500);
+      }
+    } catch {} finally {
+      setIsUpdatingMetaSettings(false);
+    }
+  };
+
+  const handleToggleHandoff = async (lead) => {
+    if (!lead) return;
+    const currentMode = lead.whatsappData?.handoffMode || 'ai';
+    const nextMode = currentMode === 'human' ? 'ai' : 'human';
+    setLeads(prev => prev.map(l => (
+      l.id === lead.id
+        ? { ...l, whatsappData: { ...(l.whatsappData || {}), handoffMode: nextMode } }
+        : l
+    )));
+    try {
+      await fetch(getBackendEndpoint(`/api/whatsapp/meta/leads/${lead.id}/handoff`), {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          handoffMode: nextMode,
+          reason: nextMode === 'human' ? 'Escalado manualmente desde el CRM' : 'Reactivado modo IA desde el CRM'
+        })
+      });
+      setWaNotice(nextMode === 'human' ? '🛑 Chat escalado a humano (IA pausada)' : '🤖 Asistencia IA reactivada para este chat');
+      setTimeout(() => setWaNotice(null), 3500);
+    } catch {}
+  };
+
+  const handleSendMetaWhatsApp = async (lead) => {
+    if (!lead || !metaWaMessageInput.trim()) return;
+    setMetaWaError(null);
+    setIsSendingMetaWa(true);
+    const textToSend = metaWaMessageInput.trim();
+    try {
+      const res = await fetch(getBackendEndpoint('/api/whatsapp/meta/send'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          leadId: lead.id,
+          telefono: lead.whatsappData?.telefono || lead.telefono || '',
+          text: textToSend
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setMetaWaError(data.error || 'No se pudo enviar el mensaje por Meta Cloud API.');
+        return;
+      }
+      setMetaWaMessageInput('');
+      if (data.lead) {
+        setLeads(prev => prev.map(l => (l.id === lead.id ? data.lead : l)));
+      }
+      setWaNotice('✅ Mensaje enviado vía Meta WhatsApp Cloud API');
+      setTimeout(() => setWaNotice(null), 3500);
+    } catch (err) {
+      setMetaWaError('Error de conexión al enviar por Meta Cloud API: ' + err.message);
+    } finally {
+      setIsSendingMetaWa(false);
+    }
+  };
+
   const CLOUD_API_URL = import.meta.env.VITE_API_URL || 'https://goglite-agency.vercel.app';
 
   // Helper para resolver URL del backend (local o producción en la nube)
@@ -2502,12 +2653,48 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               {waNotice && (
                 <div className="px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-semibold animate-pulse">
                   {waNotice}
                 </div>
               )}
+
+              {/* Estado Meta Cloud API */}
+              <div
+                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 ${
+                  metaWaStatus.configured
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                    : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                }`}
+                title={
+                  metaWaStatus.configured
+                    ? `Meta Cloud API conectada (${metaWaStatus.apiVersion || 'v22.0'})`
+                    : `Faltan variables en backend: ${(metaWaStatus.missingVars || []).join(', ') || 'META_WA_ACCESS_TOKEN, META_WA_PHONE_NUMBER_ID'}`
+                }
+              >
+                <span className={`w-2 h-2 rounded-full ${metaWaStatus.configured ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`}></span>
+                <span>{metaWaStatus.configured ? 'Meta Cloud API Activa' : 'Meta API: Pendiente .env'}</span>
+              </div>
+
+              {/* Switch Candado Ventana de Gracia 24h */}
+              <button
+                type="button"
+                disabled={isUpdatingMetaSettings}
+                onClick={handleToggleStrict24hGuard}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition-all ${
+                  metaWaStatus.settings?.strict24hWindowGuard ?? true
+                    ? 'bg-sky-500/15 text-sky-300 border-sky-500/40 hover:bg-sky-500/25'
+                    : 'bg-rose-500/15 text-rose-300 border-rose-500/40 hover:bg-rose-500/25'
+                }`}
+                title="Cuando está activo, bloquea cualquier envío por API si ya venció la ventana gratuita de 24h de Meta"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>
+                  Candado 24h: {(metaWaStatus.settings?.strict24hWindowGuard ?? true) ? 'ACTIVADO' : 'DESACTIVADO'}
+                </span>
+              </button>
+
               <div className="text-xs font-mono text-slate-400 bg-[#090d15] px-3 py-1.5 rounded-xl border border-slate-800">
                 Total Registros: <span className="text-white font-bold">{filteredLeads.length}</span>
               </div>
@@ -2714,6 +2901,143 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
 
                   {/* Cuerpo de la Ficha: Tarjetas de Síntesis */}
                   <div className="p-5 md:p-6 space-y-5 flex-1">
+
+                    {/* TARJETA 0: CANAL OFICIAL META CLOUD API + VENTANA 24H + ESCALADO HUMANO */}
+                    {(() => {
+                      const win24 = computeClient24hWindow(currentLead, metaWaStatus.settings?.safetyMarginMinutes ?? 5);
+                      const isGuardOn = metaWaStatus.settings?.strict24hWindowGuard ?? true;
+                      const isBlockedBy24h = isGuardOn && !win24.isOpen;
+                      const handoffMode = waData.handoffMode || 'ai';
+                      const recentMsgs = (waData.mensajes || []).slice(-6);
+
+                      return (
+                        <div className="p-5 rounded-2xl bg-[#0f1523] border border-slate-800 shadow-xl space-y-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-8 h-8 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 flex items-center justify-center">
+                                <MessageSquare className="w-4 h-4" />
+                              </div>
+                              <div>
+                                <h4 className="font-bold text-sm text-white flex flex-wrap items-center gap-2">
+                                  <span>Soporte Directo · Meta Cloud API</span>
+                                  <span
+                                    className={`text-[10px] font-mono px-2 py-0.5 rounded-full border ${
+                                      win24.isOpen
+                                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                                        : 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+                                    }`}
+                                  >
+                                    <Clock className="w-3 h-3 inline mr-1 -mt-0.5" />
+                                    {win24.isOpen ? `Ventana 24h: ${win24.label}` : win24.label}
+                                  </span>
+                                </h4>
+                                <p className="text-[11px] text-slate-400">
+                                  Responde desde el CRM o vía agente MCP sin usar navegador. Tu línea original de 5 años queda protegida para escalados.
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleHandoff(currentLead)}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
+                                  handoffMode === 'human'
+                                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/30'
+                                    : 'bg-indigo-500/15 text-indigo-300 border-indigo-500/40 hover:bg-indigo-500/25'
+                                }`}
+                                title="Al escalar a humano, el agente IA pausa automáticamente sus envíos por MCP en este chat"
+                              >
+                                <Users className="w-3.5 h-3.5" />
+                                <span>{handoffMode === 'human' ? '🛑 Escalado a Humano (IA Pausada)' : '🤖 Modo IA Activo'}</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Últimos mensajes del hilo */}
+                          <div className="max-h-52 overflow-y-auto space-y-2 pr-1 bg-[#090d16] border border-slate-800/80 rounded-xl p-3">
+                            {recentMsgs.length === 0 ? (
+                              <p className="text-xs text-slate-500 text-center py-4">
+                                Aún no hay mensajes registrados en este hilo. Cuando el cliente escriba a tu línea de soporte, aparecerá aquí automáticamente.
+                              </p>
+                            ) : (
+                              recentMsgs.map((m, i) => (
+                                <div
+                                  key={m.id || i}
+                                  className={`flex flex-col ${m.emisor === 'agencia' ? 'items-end' : 'items-start'}`}
+                                >
+                                  <div
+                                    className={`max-w-[82%] rounded-xl px-3 py-2 text-xs leading-relaxed ${
+                                      m.emisor === 'agencia'
+                                        ? 'bg-emerald-600/25 border border-emerald-500/30 text-emerald-50'
+                                        : 'bg-slate-800/80 border border-slate-700/70 text-slate-100'
+                                    }`}
+                                  >
+                                    <p className="whitespace-pre-wrap break-words">{m.texto}</p>
+                                    <div className="text-[10px] text-slate-400 mt-1 flex items-center justify-end gap-1.5 font-mono">
+                                      <span>{m.fechaHora || ''}</span>
+                                      {m.origen === 'meta_cloud_api_mcp' && <span className="text-indigo-300">· IA MCP</span>}
+                                      {m.status && <span className="text-emerald-400">· {m.status}</span>}
+                                    </div>
+                                  </div>
+                                </div>
+                              ))
+                            )}
+                          </div>
+
+                          {/* Aviso de bloqueo por Candado 24h o Error */}
+                          {isBlockedBy24h && (
+                            <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs">
+                              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+                              <div>
+                                <span className="font-bold">Candado de 24h activo:</span> la ventana gratuita de respuesta de Meta expiró (o el cliente aún no ha iniciado conversación). El envío está bloqueado para evitar errores o cobros de plantilla.
+                              </div>
+                            </div>
+                          )}
+
+                          {metaWaError && (
+                            <div className="flex items-start gap-2 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs">
+                              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                              <span>{metaWaError}</span>
+                            </div>
+                          )}
+
+                          {/* Compositor de respuesta oficial */}
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={metaWaMessageInput}
+                              onChange={(e) => {
+                                setMetaWaMessageInput(e.target.value);
+                                if (metaWaError) setMetaWaError(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && !e.shiftKey && !isBlockedBy24h && !isSendingMetaWa) {
+                                  e.preventDefault();
+                                  handleSendMetaWhatsApp(currentLead);
+                                }
+                              }}
+                              disabled={isBlockedBy24h || isSendingMetaWa}
+                              placeholder={
+                                isBlockedBy24h
+                                  ? 'Envío bloqueado: ventana de gracia de 24h cerrada...'
+                                  : 'Escribe una respuesta oficial vía Meta Cloud API...'
+                              }
+                              className="flex-1 bg-[#090d16] border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500/60 disabled:opacity-50 disabled:cursor-not-allowed"
+                            />
+                            <button
+                              type="button"
+                              disabled={isBlockedBy24h || isSendingMetaWa || !metaWaMessageInput.trim()}
+                              onClick={() => handleSendMetaWhatsApp(currentLead)}
+                              className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold text-xs flex items-center gap-1.5 transition-all shrink-0"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>{isSendingMetaWa ? 'Enviando...' : 'Enviar Meta API'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
                     
                     {/* TARJETA 1: RESUMEN EJECUTIVO DE LA CONVERSACIÓN */}
                     <div className="p-5 rounded-2xl bg-[#0f1523] border border-slate-800 shadow-xl space-y-3">

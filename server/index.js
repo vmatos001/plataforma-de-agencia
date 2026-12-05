@@ -12,15 +12,18 @@ import { getWireframes, saveWireframes, getWireframeByProyectoId, generarStoryBr
 import { getSeoAudits, saveSeoAudits, getSeoAuditByProyectoId, generarSeoAuto } from './services/seoStorage.js';
 import { 
   getCrmLeads, 
+  getCrmLeadsAsync,
   saveCrmLeads, 
   getCrmLeadById, 
+  getCrmLeadByIdAsync,
   getCrmLeadByToken, 
   updateCrmLeadStage, 
   addCrmInteraction, 
   addClientUploadedAsset,
   updateClientPortalConfig,
   addWhatsAppMessage,
-  updateWhatsAppLeadMeta
+  updateWhatsAppLeadMeta,
+  updateWhatsAppLeadMetaAsync
 } from './services/crmStorage.js';
 import {
   getFinanzas,
@@ -45,6 +48,14 @@ import {
   sendRealWhatsAppMessage, 
   disconnectWhatsAppSession 
 } from './services/whatsappMultiService.js';
+import {
+  getMetaWhatsAppConfigStatus,
+  verifyMetaWebhookChallenge,
+  verifyMetaWebhookSignature,
+  processMetaWebhookPayload,
+  sendMetaWhatsAppMessage,
+  evaluate24hWindow
+} from './services/whatsappMetaService.js';
 import { 
   getDriveStatus, 
   createClientVault, 
@@ -58,7 +69,8 @@ import {
   getSanitizedAgencySettings,
   saveAgencySettings,
   updateAgencyBankAccounts,
-  rotateMcpAgentKey
+  rotateMcpAgentKey,
+  updateWhatsAppMetaSettings
 } from './services/agencySettingsStorage.js';
 import {
   getUsers,
@@ -193,7 +205,16 @@ app.use((req, res, next) => {
   })(req, res, next);
 });
 
-app.use(express.json({ limit: '4mb' }));
+app.use(
+  express.json({
+    limit: '4mb',
+    verify: (req, _res, buf) => {
+      if (req.originalUrl && req.originalUrl.startsWith('/api/webhooks/meta-whatsapp')) {
+        req.rawBody = buf;
+      }
+    }
+  })
+);
 app.use(cookieParserMiddleware);
 
 // Montaje de rutas del protocolo MCP (protegidas con SHA-256 + timingSafeEqual en sseHandler.js)
@@ -203,14 +224,16 @@ setupMcpRoutes(app);
 const PUBLIC_GET_ROUTES = [
   /^\/api\/agency\/branding$/,
   /^\/api\/portal\/[^/]+$/,
-  /^\/api\/cms\/content\/[^/]+$/
+  /^\/api\/cms\/content\/[^/]+$/,
+  /^\/api\/webhooks\/meta-whatsapp$/
 ];
 
 const PUBLIC_POST_ROUTES = [
   /^\/api\/auth\//,
   /^\/api\/portal\/[^/]+\/(update|upload-assets|sync-drive)$/,
   /^\/api\/presupuestos\/[^/]+\/(view|accept)$/,
-  /^\/api\/ai\/generate$/
+  /^\/api\/ai\/generate$/,
+  /^\/api\/webhooks\/meta-whatsapp$/
 ];
 
 app.use('/api', (req, res, next) => {
@@ -1883,6 +1906,125 @@ app.post('/api/whatsapp/sessions/:country/send', async (req, res) => {
     res.json(result);
   } catch (err) {
     res.status(500).json({ error: safeError(err) });
+  }
+});
+
+// ==========================================
+// 8.2 META WHATSAPP CLOUD API (WEBHOOK OFICIAL + CANDADO 24H + ESCALADO HUMANO)
+// ==========================================
+app.get('/api/webhooks/meta-whatsapp', (req, res) => {
+  const check = verifyMetaWebhookChallenge({
+    mode: req.query['hub.mode'],
+    token: req.query['hub.verify_token'],
+    challenge: req.query['hub.challenge']
+  });
+  if (!check.valid) {
+    return res.status(check.statusCode).send(check.error);
+  }
+  return res.status(200).send(check.challenge);
+});
+
+app.post('/api/webhooks/meta-whatsapp', async (req, res) => {
+  const signatureHeader = req.headers['x-hub-signature-256'];
+  const sigCheck = verifyMetaWebhookSignature(req.rawBody || req.body, signatureHeader);
+  if (!sigCheck.valid) {
+    console.warn('[Meta WhatsApp Webhook] Firma rechazada:', sigCheck.reason);
+    return res.status(401).json({ error: 'Firma de webhook inválida' });
+  }
+
+  try {
+    const result = await processMetaWebhookPayload(req.body, {
+      onInboundEvent: evt => {
+        broadcastPlatformEvent('WHATSAPP_INBOUND_MESSAGE', evt);
+      }
+    });
+    return res.status(200).json({ received: true, ...result });
+  } catch (err) {
+    console.error('[Meta WhatsApp Webhook] Error procesando payload:', err);
+    return res.status(500).json({ error: safeError(err) });
+  }
+});
+
+app.get('/api/whatsapp/meta/status', async (req, res) => {
+  try {
+    const status = getMetaWhatsAppConfigStatus();
+    const leads = await getCrmLeadsAsync();
+    let activeWindowsCount = 0;
+    let humanHandoffCount = 0;
+    for (const l of leads) {
+      const win = evaluate24hWindow(l, { safetyMarginMinutes: status.settings.safetyMarginMinutes });
+      if (win.isOpen) activeWindowsCount++;
+      if (l.whatsappData?.handoffMode === 'human') humanHandoffCount++;
+    }
+    return res.json({
+      ...status,
+      metrics: {
+        activeWindowsCount,
+        humanHandoffCount
+      }
+    });
+  } catch (err) {
+    return res.status(500).json({ error: safeError(err) });
+  }
+});
+
+app.patch('/api/whatsapp/meta/settings', (req, res) => {
+  try {
+    const updated = updateWhatsAppMetaSettings(req.body || {});
+    broadcastPlatformEvent('WHATSAPP_META_SETTINGS_UPDATED', updated);
+    return res.json({ ok: true, settings: updated });
+  } catch (err) {
+    return res.status(500).json({ error: safeError(err) });
+  }
+});
+
+app.post('/api/whatsapp/meta/send', async (req, res) => {
+  const { leadId, telefono, texto, text, forceBypass24h } = req.body || {};
+  const messageText = texto || text || '';
+  if (!messageText.trim()) {
+    return res.status(400).json({ error: 'El texto del mensaje es requerido' });
+  }
+  try {
+    const result = await sendMetaWhatsAppMessage({
+      leadId: leadId || null,
+      telefono: telefono || null,
+      text: messageText,
+      sender: 'human',
+      forceBypass24h: Boolean(forceBypass24h)
+    });
+    if (!result.ok) {
+      const statusCode = result.blocked ? 409 : result.code === 'META_NOT_CONFIGURED' ? 503 : 400;
+      return res.status(statusCode).json(result);
+    }
+    broadcastPlatformEvent('WHATSAPP_OUTBOUND_MESSAGE', {
+      leadId: result.leadId,
+      to: result.to,
+      messageId: result.messageId
+    });
+    return res.json(result);
+  } catch (err) {
+    return res.status(500).json({ error: safeError(err) });
+  }
+});
+
+app.patch('/api/whatsapp/meta/leads/:id/handoff', async (req, res) => {
+  const { handoffMode, reason } = req.body || {};
+  if (handoffMode !== 'ai' && handoffMode !== 'human') {
+    return res.status(400).json({ error: 'handoffMode debe ser "ai" o "human"' });
+  }
+  try {
+    const lead = await updateWhatsAppLeadMetaAsync(req.params.id, {
+      handoffMode,
+      handoffReason: typeof reason === 'string' ? reason : ''
+    });
+    if (!lead) return res.status(404).json({ error: 'Lead no encontrado' });
+    broadcastPlatformEvent('WHATSAPP_HANDOFF_UPDATED', {
+      leadId: lead.id,
+      handoffMode
+    });
+    return res.json({ ok: true, lead });
+  } catch (err) {
+    return res.status(500).json({ error: safeError(err) });
   }
 });
 

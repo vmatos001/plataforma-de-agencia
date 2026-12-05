@@ -1,0 +1,586 @@
+import crypto from 'crypto';
+import {
+  getCrmLeadsAsync,
+  getCrmLeadByIdAsync,
+  saveCrmLeadAsync,
+  addWhatsAppMessageAsync
+} from './crmStorage.js';
+import { getWhatsAppMetaSettings } from './agencySettingsStorage.js';
+
+const WINDOW_24H_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Normaliza un número telefónico dejando únicamente dígitos (sin +, espacios ni guiones).
+ */
+export function normalizePhoneDigits(phone = '') {
+  return String(phone || '').replace(/[^\d]/g, '');
+}
+
+/**
+ * Compara dos números telefónicos tolerando prefijos de país (requiere mínimo 8 dígitos).
+ */
+export function phonesMatch(phoneA = '', phoneB = '') {
+  const a = normalizePhoneDigits(phoneA);
+  const b = normalizePhoneDigits(phoneB);
+  if (a.length < 8 || b.length < 8) return false;
+  if (a === b) return true;
+  return a.endsWith(b) || b.endsWith(a);
+}
+
+/**
+ * Detecta código de país básico a partir de los dígitos E.164.
+ */
+export function inferCountryFromPhone(digits = '') {
+  const clean = normalizePhoneDigits(digits);
+  if (clean.startsWith('503')) return 'SV';
+  if (clean.startsWith('1809') || clean.startsWith('1829') || clean.startsWith('1849')) return 'DO';
+  if (clean.startsWith('52')) return 'MX';
+  if (clean.startsWith('57')) return 'CO';
+  if (clean.startsWith('34')) return 'ES';
+  if (clean.startsWith('1')) return 'US';
+  return 'SV';
+}
+
+/**
+ * Devuelve el estado de configuración de Meta WhatsApp Cloud API (sin exponer secretos).
+ */
+export function getMetaWhatsAppConfigStatus() {
+  const accessToken = (process.env.META_WA_ACCESS_TOKEN || '').trim();
+  const phoneNumberId = (process.env.META_WA_PHONE_NUMBER_ID || '').trim();
+  const verifyToken = (process.env.META_WA_VERIFY_TOKEN || '').trim();
+  const appSecret = (process.env.META_WA_APP_SECRET || '').trim();
+  const businessAccountId = (process.env.META_WA_BUSINESS_ACCOUNT_ID || '').trim();
+  const apiVersion = (process.env.META_WA_API_VERSION || 'v22.0').trim();
+
+  const missingVars = [];
+  if (!accessToken) missingVars.push('META_WA_ACCESS_TOKEN');
+  if (!phoneNumberId) missingVars.push('META_WA_PHONE_NUMBER_ID');
+  if (!verifyToken) missingVars.push('META_WA_VERIFY_TOKEN');
+  if (!appSecret) missingVars.push('META_WA_APP_SECRET');
+
+  return {
+    configured: Boolean(accessToken && phoneNumberId),
+    webhookReady: Boolean(verifyToken),
+    signatureVerificationEnabled: Boolean(appSecret),
+    phoneNumberIdConfigured: Boolean(phoneNumberId),
+    phoneNumberIdMasked: phoneNumberId ? `${phoneNumberId.slice(0, 4)}••••${phoneNumberId.slice(-3)}` : '',
+    businessAccountIdConfigured: Boolean(businessAccountId),
+    apiVersion,
+    missingVars,
+    webhookPath: '/api/webhooks/meta-whatsapp',
+    settings: getWhatsAppMetaSettings()
+  };
+}
+
+/**
+ * Valida el challenge GET de verificación inicial del webhook de Meta.
+ */
+export function verifyMetaWebhookChallenge({ mode, token, challenge }, expectedTokenOverride = null) {
+  const expectedToken = (expectedTokenOverride ?? process.env.META_WA_VERIFY_TOKEN ?? '').trim();
+  if (mode !== 'subscribe' || !expectedToken || typeof token !== 'string' || !challenge) {
+    return { valid: false, statusCode: 403, error: 'Verificación de webhook rechazada' };
+  }
+
+  try {
+    const providedBuf = Buffer.from(token.trim(), 'utf8');
+    const expectedBuf = Buffer.from(expectedToken, 'utf8');
+    if (providedBuf.length !== expectedBuf.length) {
+      return { valid: false, statusCode: 403, error: 'Verify token inválido' };
+    }
+    const ok = crypto.timingSafeEqual(providedBuf, expectedBuf);
+    if (!ok) {
+      return { valid: false, statusCode: 403, error: 'Verify token inválido' };
+    }
+    return { valid: true, statusCode: 200, challenge: String(challenge) };
+  } catch {
+    return { valid: false, statusCode: 403, error: 'Error validando verify token' };
+  }
+}
+
+/**
+ * Valida la firma HMAC-SHA256 de Meta (`X-Hub-Signature-256: sha256=<hex>`).
+ */
+export function verifyMetaWebhookSignature(rawBody, signatureHeader, appSecretOverride = null) {
+  const appSecret = (appSecretOverride ?? process.env.META_WA_APP_SECRET ?? '').trim();
+  if (!appSecret) {
+    // Si no se configuró appSecret en desarrollo local, rechazamos en producción y advertimos en dev
+    const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+    return {
+      valid: !isProd,
+      skipped: !isProd,
+      reason: isProd
+        ? 'META_WA_APP_SECRET no configurado en producción'
+        : 'META_WA_APP_SECRET no configurado (verificación omitida en modo desarrollo)'
+    };
+  }
+
+  if (!signatureHeader || typeof signatureHeader !== 'string' || !signatureHeader.startsWith('sha256=')) {
+    return { valid: false, reason: 'Cabecera X-Hub-Signature-256 ausente o malformada' };
+  }
+
+  const providedHex = signatureHeader.slice('sha256='.length).trim();
+  if (!/^[a-f0-9]{64}$/i.test(providedHex)) {
+    return { valid: false, reason: 'Formato de firma SHA-256 inválido' };
+  }
+
+  const bodyBuf = Buffer.isBuffer(rawBody)
+    ? rawBody
+    : Buffer.from(typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody || {}), 'utf8');
+
+  const expectedHex = crypto.createHmac('sha256', appSecret).update(bodyBuf).digest('hex');
+
+  try {
+    const providedBuf = Buffer.from(providedHex, 'hex');
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    if (providedBuf.length !== expectedBuf.length) {
+      return { valid: false, reason: 'Longitud de firma no coincide' };
+    }
+    const valid = crypto.timingSafeEqual(providedBuf, expectedBuf);
+    return {
+      valid,
+      reason: valid ? 'OK' : 'Firma X-Hub-Signature-256 inválida'
+    };
+  } catch {
+    return { valid: false, reason: 'Error verificando firma HMAC' };
+  }
+}
+
+/**
+ * Evalúa si un lead tiene abierta la ventana de servicio al cliente de 24 horas de Meta.
+ * Aplica margen de seguridad (por defecto 5 min) para impedir envíos en el límite.
+ */
+export function evaluate24hWindow(lead, { now = new Date(), safetyMarginMinutes = 5 } = {}) {
+  const nowMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  const safeMarginMs = Math.max(0, Number(safetyMarginMinutes) || 0) * 60 * 1000;
+
+  let lastInboundIso = lead?.whatsappData?.lastInboundAt || null;
+
+  // Fallback: buscar el último mensaje entrante con timestampIso
+  if (!lastInboundIso && Array.isArray(lead?.whatsappData?.mensajes)) {
+    for (let i = lead.whatsappData.mensajes.length - 1; i >= 0; i--) {
+      const m = lead.whatsappData.mensajes[i];
+      if (m.emisor === 'cliente' && m.timestampIso) {
+        lastInboundIso = m.timestampIso;
+        break;
+      }
+    }
+  }
+
+  if (!lastInboundIso) {
+    return {
+      isOpen: false,
+      lastInboundAt: null,
+      expiresAt: null,
+      strictCutoffAt: null,
+      remainingMinutes: 0,
+      reason: 'Sin mensaje entrante reciente del cliente (no hay ventana de 24h activa)'
+    };
+  }
+
+  const inboundMs = new Date(lastInboundIso).getTime();
+  if (Number.isNaN(inboundMs)) {
+    return {
+      isOpen: false,
+      lastInboundAt: lastInboundIso,
+      expiresAt: null,
+      strictCutoffAt: null,
+      remainingMinutes: 0,
+      reason: 'Timestamp de último mensaje entrante inválido'
+    };
+  }
+
+  const expiresMs = inboundMs + WINDOW_24H_MS;
+  const cutoffMs = expiresMs - safeMarginMs;
+  const remainingMs = Math.max(0, cutoffMs - nowMs);
+  const remainingMinutes = Math.floor(remainingMs / 60000);
+  const isOpen = nowMs < cutoffMs;
+
+  return {
+    isOpen,
+    lastInboundAt: new Date(inboundMs).toISOString(),
+    expiresAt: new Date(expiresMs).toISOString(),
+    strictCutoffAt: new Date(cutoffMs).toISOString(),
+    remainingMinutes,
+    reason: isOpen
+      ? `Ventana de 24h activa (${Math.floor(remainingMinutes / 60)}h ${remainingMinutes % 60}m restantes)`
+      : 'Ventana de gracia de 24 horas expirada'
+  };
+}
+
+/**
+ * Extrae una representación textual legible de cualquier tipo de mensaje entrante de Meta Cloud API.
+ */
+export function extractMetaMessageText(metaMsg = {}) {
+  const type = metaMsg.type || 'unknown';
+  if (type === 'text') {
+    return metaMsg.text?.body || '';
+  }
+  if (type === 'button') {
+    return metaMsg.button?.text || metaMsg.button?.payload || '[Respuesta de botón]';
+  }
+  if (type === 'interactive') {
+    return (
+      metaMsg.interactive?.button_reply?.title ||
+      metaMsg.interactive?.list_reply?.title ||
+      '[Interacción de WhatsApp]'
+    );
+  }
+  if (type === 'image') {
+    return metaMsg.image?.caption ? `[Imagen] ${metaMsg.image.caption}` : '[Imagen recibida]';
+  }
+  if (type === 'document') {
+    const filename = metaMsg.document?.filename || 'archivo';
+    const caption = metaMsg.document?.caption ? ` — ${metaMsg.document.caption}` : '';
+    return `[Documento: ${filename}]${caption}`;
+  }
+  if (type === 'audio') {
+    return '[Nota de voz / Audio recibido]';
+  }
+  if (type === 'video') {
+    return metaMsg.video?.caption ? `[Video] ${metaMsg.video.caption}` : '[Video recibido]';
+  }
+  if (type === 'location') {
+    const name = metaMsg.location?.name || metaMsg.location?.address || '';
+    return name ? `[Ubicación: ${name}]` : '[Ubicación compartida]';
+  }
+  if (type === 'sticker') {
+    return '[Sticker recibido]';
+  }
+  if (type === 'reaction') {
+    return `[Reacción: ${metaMsg.reaction?.emoji || '👍'}]`;
+  }
+  return `[Mensaje tipo ${type}]`;
+}
+
+/**
+ * Procesa un payload POST del webhook oficial de Meta WhatsApp Cloud API.
+ * Deduplica por wamid, actualiza o crea el lead en CRM/Firestore y registra estados de entrega.
+ */
+export async function processMetaWebhookPayload(payload, { onInboundEvent = null } = {}) {
+  const summary = {
+    processedMessages: 0,
+    skippedDuplicates: 0,
+    processedStatuses: 0,
+    createdLeads: 0,
+    events: []
+  };
+
+  if (!payload || payload.object !== 'whatsapp_business_account' || !Array.isArray(payload.entry)) {
+    return summary;
+  }
+
+  const metaSettings = getWhatsAppMetaSettings();
+  let cachedLeads = null;
+
+  const ensureLeadsLoaded = async () => {
+    if (!cachedLeads) {
+      cachedLeads = await getCrmLeadsAsync();
+    }
+    return cachedLeads;
+  };
+
+  for (const entry of payload.entry) {
+    const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+    for (const change of changes) {
+      if (change?.field !== 'messages') continue;
+      const value = change?.value || {};
+      const contacts = Array.isArray(value.contacts) ? value.contacts : [];
+      const messages = Array.isArray(value.messages) ? value.messages : [];
+      const statuses = Array.isArray(value.statuses) ? value.statuses : [];
+
+      // 1. Procesar mensajes entrantes
+      for (const msg of messages) {
+        const fromDigits = normalizePhoneDigits(msg.from);
+        if (!fromDigits) continue;
+
+        const wamid = msg.id || null;
+        const contactInfo = contacts.find(c => normalizePhoneDigits(c.wa_id) === fromDigits) || contacts[0] || {};
+        const contactName = contactInfo?.profile?.name || `Cliente +${fromDigits}`;
+        const texto = extractMetaMessageText(msg);
+        const timestampIso = msg.timestamp
+          ? new Date(Number(msg.timestamp) * 1000).toISOString()
+          : new Date().toISOString();
+
+        const leads = await ensureLeadsLoaded();
+        let lead = leads.find(l => phonesMatch(l.telefono || l.whatsappData?.telefono || '', fromDigits));
+
+        // Deduplicación por Meta Message ID (wamid)
+        if (lead && wamid) {
+          const alreadyExists = (lead.whatsappData?.mensajes || []).some(
+            m => m.metaMessageId && m.metaMessageId === wamid
+          );
+          if (alreadyExists) {
+            summary.skippedDuplicates++;
+            continue;
+          }
+        }
+
+        if (!lead) {
+          if (metaSettings.autoCreateLeads === false) {
+            continue;
+          }
+          const newId = `lead-meta-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+          const today = timestampIso.split('T')[0];
+          lead = {
+            id: newId,
+            empresa: contactName,
+            contacto: contactName,
+            cargo: 'Contacto WhatsApp',
+            email: '',
+            telefono: `+${fromDigits}`,
+            pais: inferCountryFromPhone(fromDigits),
+            dominio: '',
+            etapa: 'nuevo',
+            valorEstimado: 0,
+            probabilidad: 25,
+            fuente: 'WhatsApp Meta Cloud API',
+            portalToken: `portal-${Date.now().toString(36)}`,
+            actualizadoEn: today,
+            creadoEn: today,
+            interacciones: [],
+            whatsappData: {
+              telefono: `+${fromDigits}`,
+              metaWaId: fromDigits,
+              temperatura: 'tibio',
+              estadoSeguimiento: 'en_dialogo',
+              handoffMode: 'ai',
+              unreadCount: 0,
+              lastInboundAt: timestampIso,
+              ultimoMensajeFecha: today,
+              mensajes: []
+            }
+          };
+          await saveCrmLeadAsync(lead);
+          cachedLeads.unshift(lead);
+          summary.createdLeads++;
+        }
+
+        const updatedLead = await addWhatsAppMessageAsync(lead.id, {
+          emisor: 'cliente',
+          texto,
+          tipo: msg.type || 'texto',
+          origen: 'meta_cloud_api',
+          metaMessageId: wamid,
+          metaWaId: fromDigits,
+          timestampIso,
+          leido: false
+        });
+
+        if (updatedLead) {
+          const idx = cachedLeads.findIndex(l => l.id === updatedLead.id);
+          if (idx !== -1) cachedLeads[idx] = updatedLead;
+        }
+
+        const windowStatus = evaluate24hWindow(updatedLead || lead, {
+          safetyMarginMinutes: metaSettings.safetyMarginMinutes
+        });
+
+        const evt = {
+          leadId: lead.id,
+          contactName,
+          telefono: `+${fromDigits}`,
+          texto,
+          wamid,
+          timestampIso,
+          window: windowStatus
+        };
+
+        summary.processedMessages++;
+        summary.events.push(evt);
+
+        if (typeof onInboundEvent === 'function') {
+          try {
+            onInboundEvent(evt);
+          } catch {}
+        }
+      }
+
+      // 2. Procesar actualizaciones de estado de entrega (sent, delivered, read, failed)
+      for (const st of statuses) {
+        const wamid = st.id;
+        const recipientDigits = normalizePhoneDigits(st.recipient_id);
+        if (!wamid || !recipientDigits) continue;
+
+        const leads = await ensureLeadsLoaded();
+        const lead = leads.find(l => phonesMatch(l.telefono || l.whatsappData?.telefono || '', recipientDigits));
+        if (!lead || !Array.isArray(lead.whatsappData?.mensajes)) continue;
+
+        const msgTarget = lead.whatsappData.mensajes.find(m => m.metaMessageId === wamid);
+        if (msgTarget && msgTarget.status !== st.status) {
+          msgTarget.status = st.status;
+          if (st.status === 'read') {
+            msgTarget.leido = true;
+          }
+          if (st.status === 'failed' && Array.isArray(st.errors) && st.errors[0]) {
+            msgTarget.errorDetail = `${st.errors[0].code || ''}: ${st.errors[0].title || st.errors[0].message || 'Error Meta'}`;
+          }
+          await saveCrmLeadAsync(lead);
+          summary.processedStatuses++;
+        }
+      }
+    }
+  }
+
+  return summary;
+}
+
+/**
+ * Envía un mensaje de texto vía Meta WhatsApp Cloud API aplicando:
+ * 1) Bloqueo de Handoff Humano si sender === 'ai'
+ * 2) Candado estricto de ventana de gracia de 24 horas (strict24hWindowGuard)
+ */
+export async function sendMetaWhatsAppMessage({
+  leadId = null,
+  telefono = null,
+  text,
+  sender = 'human', // 'human' | 'ai'
+  forceBypass24h = false,
+  forceBypassHandoff = false,
+  now = new Date(),
+  fetchImpl = globalThis.fetch,
+  envOverrides = null
+} = {}) {
+  const cleanText = String(text || '').trim();
+  if (!cleanText) {
+    return { ok: false, blocked: false, code: 'EMPTY_MESSAGE', error: 'El mensaje no puede estar vacío.' };
+  }
+
+  let lead = null;
+  if (leadId) {
+    lead = await getCrmLeadByIdAsync(leadId);
+  }
+  if (!lead && telefono) {
+    const leads = await getCrmLeadsAsync();
+    lead = leads.find(l => phonesMatch(l.telefono || l.whatsappData?.telefono || '', telefono)) || null;
+  }
+
+  const targetPhone = normalizePhoneDigits(
+    telefono || lead?.whatsappData?.metaWaId || lead?.whatsappData?.telefono || lead?.telefono || ''
+  );
+
+  if (targetPhone.length < 8) {
+    return {
+      ok: false,
+      blocked: false,
+      code: 'INVALID_PHONE',
+      error: 'No se encontró un número de teléfono válido (con código de país) para este contacto.'
+    };
+  }
+
+  const settings = getWhatsAppMetaSettings();
+
+  // 1. Verificar modo Escalado a Humano para agentes IA
+  const handoffMode = lead?.whatsappData?.handoffMode || 'ai';
+  if (sender === 'ai' && handoffMode === 'human' && !forceBypassHandoff) {
+    return {
+      ok: false,
+      blocked: true,
+      code: 'HUMAN_HANDOFF_ACTIVE',
+      leadId: lead?.id || null,
+      handoffMode,
+      error: 'Este chat está escalado a atención humana (IA pausada). Un humano debe responder o reactivar el modo IA.'
+    };
+  }
+
+  // 2. Verificar Candado de Ventana de Gracia de 24 horas de Meta
+  const windowStatus = evaluate24hWindow(lead, {
+    now,
+    safetyMarginMinutes: settings.safetyMarginMinutes
+  });
+
+  if (settings.strict24hWindowGuard && !forceBypass24h && !windowStatus.isOpen) {
+    return {
+      ok: false,
+      blocked: true,
+      code: 'WINDOW_24H_EXPIRED',
+      leadId: lead?.id || null,
+      window: windowStatus,
+      strict24hWindowGuard: true,
+      error:
+        'Envío bloqueado por el Candado de 24 horas de Meta: la ventana de gracia expiró o el cliente aún no ha escrito. Para evitar errores o cobros de plantilla, espera un mensaje entrante o atiende desde tu línea principal.'
+    };
+  }
+
+  // 3. Verificar credenciales de Meta Cloud API
+  const env = envOverrides || process.env;
+  const accessToken = (env.META_WA_ACCESS_TOKEN || '').trim();
+  const phoneNumberId = (env.META_WA_PHONE_NUMBER_ID || '').trim();
+  const apiVersion = (env.META_WA_API_VERSION || 'v22.0').trim();
+
+  if (!accessToken || !phoneNumberId) {
+    return {
+      ok: false,
+      blocked: false,
+      code: 'META_NOT_CONFIGURED',
+      window: windowStatus,
+      error:
+        'Meta WhatsApp Cloud API no está configurada aún. Define META_WA_ACCESS_TOKEN y META_WA_PHONE_NUMBER_ID en tu archivo .env o en Vercel.'
+    };
+  }
+
+  // 4. Llamada oficial a Meta Graph API
+  const endpoint = `https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`;
+  const response = await fetchImpl(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to: targetPhone,
+      type: 'text',
+      text: {
+        preview_url: true,
+        body: cleanText
+      }
+    })
+  });
+
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+
+  if (!response.ok) {
+    const metaErr = data?.error || {};
+    return {
+      ok: false,
+      blocked: false,
+      code: metaErr.code ? `META_API_${metaErr.code}` : 'META_API_ERROR',
+      httpStatus: response.status,
+      window: windowStatus,
+      error: metaErr.message || `Error HTTP ${response.status} al enviar por Meta Cloud API`,
+      metaError: metaErr
+    };
+  }
+
+  const wamid = data?.messages?.[0]?.id || null;
+
+  // 5. Registrar mensaje enviado en el CRM / Firestore
+  let updatedLead = lead;
+  if (lead?.id) {
+    updatedLead = await addWhatsAppMessageAsync(lead.id, {
+      emisor: 'agencia',
+      texto: cleanText,
+      tipo: 'texto',
+      origen: sender === 'ai' ? 'meta_cloud_api_mcp' : 'meta_cloud_api_crm',
+      metaMessageId: wamid,
+      metaWaId: targetPhone,
+      status: 'sent'
+    });
+  }
+
+  return {
+    ok: true,
+    blocked: false,
+    messageId: wamid,
+    to: `+${targetPhone}`,
+    leadId: lead?.id || null,
+    window: windowStatus,
+    lead: updatedLead
+  };
+}

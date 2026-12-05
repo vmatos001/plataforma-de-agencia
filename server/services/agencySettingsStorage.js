@@ -23,11 +23,15 @@ export const PUBLIC_BRANDING_FIELDS = [
   'logoDocumentosUrl',
   'colorPrimario',
   'colorSecundario',
-  'dominioWeb'
+  'dominioWeb',
+  'industryPreset',
+  'terminology'
 ];
 
 export const EDITABLE_AGENCY_FIELDS = [
   ...PUBLIC_BRANDING_FIELDS,
+  'modulesConfig',
+  'adminEmails',
   'emailContacto',
   'emailFacturacion',
   'telefonoWhatsapp',
@@ -46,7 +50,8 @@ export const EDITABLE_AGENCY_FIELDS = [
   'tasaCambioDop',
   'tasaCambioEur',
   'perfilesPais',
-  'serviciosOficiales'
+  'serviciosOficiales',
+  'whatsappMetaSettings'
 ];
 
 const defaultAgencySettings = {
@@ -57,6 +62,14 @@ const defaultAgencySettings = {
   colorPrimario: '#FF6B00',
   colorSecundario: '#1E293B',
   dominioWeb: 'goglite.com',
+  industryPreset: 'web_dev',
+  terminology: {
+    projectSingular: 'Proyecto',
+    projectPlural: 'Proyectos',
+    retainerLabel: 'Mantenimiento / Retainer'
+  },
+  modulesConfig: {},
+  adminEmails: ['sitesgoglite@gmail.com', 'victor@goglite.com'],
   emailContacto: 'contacto@goglite.com',
   telefonoWhatsapp: '+503 7756-9828',
   telefonoFijo: '+1 (829) 528-4713',
@@ -127,7 +140,14 @@ const defaultAgencySettings = {
     googleSiteKitConnected: true,
     googleDriveVault: 'Goglite Agency Drive Vault',
     resendFromEmail: 'Goglite Agencia <onboarding@resend.dev>',
-    whatsappGatewayStatus: 'Conectado (Baileys v6)'
+    whatsappGatewayStatus: 'Meta Cloud API Ready'
+  },
+  whatsappMetaSettings: {
+    strict24hWindowGuard: true,
+    safetyMarginMinutes: 5,
+    autoCreateLeads: true,
+    escalationPhone: '+503 7756-9828',
+    escalationMessageTemplate: 'Para atención directa con dirección, puedes escribirnos también a nuestra línea principal.'
   },
   cuentasBancarias: {
     elSalvador: {
@@ -309,7 +329,18 @@ export function getAgencySettings() {
  */
 export function getPublicAgencyBranding() {
   const s = getAgencySettings();
-  return Object.fromEntries(PUBLIC_BRANDING_FIELDS.map(k => [k, s[k] ?? '']));
+  return Object.fromEntries(
+    PUBLIC_BRANDING_FIELDS.map(k => {
+      if (k === 'terminology') {
+        const val = s[k];
+        return [k, val && typeof val === 'object' && !Array.isArray(val) ? val : defaultAgencySettings.terminology];
+      }
+      if (k === 'industryPreset') {
+        return [k, typeof s[k] === 'string' && s[k].trim() ? s[k].trim() : defaultAgencySettings.industryPreset];
+      }
+      return [k, s[k] ?? ''];
+    })
+  );
 }
 
 /**
@@ -342,7 +373,36 @@ export function saveAgencySettings(rawPatch = {}) {
     const current = getAgencySettings();
     const safePatch = {};
     for (const [k, v] of Object.entries(rawPatch || {})) {
-      if (EDITABLE_AGENCY_FIELDS.includes(k)) {
+      if (!EDITABLE_AGENCY_FIELDS.includes(k)) continue;
+      if (k === 'industryPreset' && typeof v === 'string') {
+        safePatch[k] = v.trim() || defaultAgencySettings.industryPreset;
+      } else if (k === 'modulesConfig' || k === 'terminology') {
+        if (v && typeof v === 'object' && !Array.isArray(v)) {
+          safePatch[k] = v;
+        }
+      } else if (k === 'whatsappMetaSettings') {
+        if (v && typeof v === 'object' && !Array.isArray(v)) {
+          safePatch[k] = {
+            ...(defaultAgencySettings.whatsappMetaSettings || {}),
+            ...(current.whatsappMetaSettings || {}),
+            ...(typeof v.strict24hWindowGuard === 'boolean' ? { strict24hWindowGuard: v.strict24hWindowGuard } : {}),
+            ...(Number.isFinite(Number(v.safetyMarginMinutes))
+              ? { safetyMarginMinutes: Math.max(0, Math.min(120, Math.round(Number(v.safetyMarginMinutes)))) }
+              : {}),
+            ...(typeof v.autoCreateLeads === 'boolean' ? { autoCreateLeads: v.autoCreateLeads } : {}),
+            ...(typeof v.escalationPhone === 'string' ? { escalationPhone: v.escalationPhone.trim().slice(0, 40) } : {}),
+            ...(typeof v.escalationMessageTemplate === 'string'
+              ? { escalationMessageTemplate: v.escalationMessageTemplate.trim().slice(0, 500) }
+              : {})
+          };
+        }
+      } else if (k === 'adminEmails') {
+        if (Array.isArray(v)) {
+          safePatch[k] = v
+            .map(e => String(e || '').trim().toLowerCase())
+            .filter(Boolean);
+        }
+      } else {
         safePatch[k] = v;
       }
     }
@@ -407,6 +467,23 @@ export function rotateMcpAgentKey() {
 /**
  * Verifica en tiempo constante (L-02) una llave MCP aportada por el cliente contra el hash SHA-256 almacenado (C-08).
  */
+export function getWhatsAppMetaSettings() {
+  const settings = getAgencySettings();
+  return {
+    ...defaultAgencySettings.whatsappMetaSettings,
+    ...(settings.whatsappMetaSettings || {})
+  };
+}
+
+export function updateWhatsAppMetaSettings(patch = {}) {
+  const updated = saveAgencySettings({ whatsappMetaSettings: patch });
+  if (!updated) return getWhatsAppMetaSettings();
+  return {
+    ...defaultAgencySettings.whatsappMetaSettings,
+    ...(updated.whatsappMetaSettings || {})
+  };
+}
+
 export function verifyMcpAgentKey(providedKey) {
   if (!providedKey || typeof providedKey !== 'string') return false;
   const cleanKey = providedKey.trim();

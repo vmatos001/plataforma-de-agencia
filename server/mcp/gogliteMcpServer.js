@@ -14,8 +14,15 @@ import {
   getCrmLeadByIdAsync,
   updateCrmLeadStageAsync, 
   addCrmInteractionAsync, 
-  saveCrmLeadAsync 
+  saveCrmLeadAsync,
+  updateWhatsAppLeadMetaAsync
 } from '../services/crmStorage.js';
+import {
+  evaluate24hWindow,
+  sendMetaWhatsAppMessage,
+  getMetaWhatsAppConfigStatus,
+  phonesMatch
+} from '../services/whatsappMetaService.js';
 import { 
   getPresupuestosAsync, 
   savePresupuestoAsync 
@@ -45,8 +52,11 @@ import {
 import {
   findProjectByIdentifier,
   buildProjectDevStatus,
-  buildQaChecklistStatus
+  buildQaChecklistStatus,
+  computeProjectWorkSummary
 } from '../services/projectReadHelpers.js';
+import { db, ensureAuth } from '../../src/services/firebase.js';
+import { collection, getDocs, query, where } from 'firebase/firestore';
 import {
   getPlaybooksAsync,
   getPlaybookBySlugAsync,
@@ -54,6 +64,40 @@ import {
   setPlaybookActiveStatusAsync
 } from '../services/playbooksStorage.js';
 import { logSecurityEvent } from '../services/auditLogger.js';
+
+async function fetchWorkCollectionsForAllProjects() {
+  try {
+    await ensureAuth();
+    const [listsSnap, tasksSnap] = await Promise.all([
+      getDocs(collection(db, 'work_lists')),
+      getDocs(collection(db, 'work_tasks'))
+    ]);
+    return {
+      workLists: listsSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+      workTasks: tasksSnap.docs.map(d => ({ id: d.id, ...d.data() }))
+    };
+  } catch {
+    return { workLists: [], workTasks: [] };
+  }
+}
+
+async function fetchWorkCollectionsForProject(projectId) {
+  if (!projectId) return { workLists: [], workTasks: [] };
+  try {
+    await ensureAuth();
+    const cleanId = String(projectId).trim();
+    const [listsSnap, tasksSnap] = await Promise.all([
+      getDocs(query(collection(db, 'work_lists'), where('proyectoId', '==', cleanId))),
+      getDocs(query(collection(db, 'work_tasks'), where('proyectoId', '==', cleanId)))
+    ]);
+    return {
+      workLists: listsSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+      workTasks: tasksSnap.docs.map(d => ({ id: d.id, ...d.data() }))
+    };
+  } catch {
+    return { workLists: [], workTasks: [] };
+  }
+}
 
 const READ_ONLY_MCP_TOOLS = [
   'search_leads',
@@ -71,12 +115,16 @@ const READ_ONLY_MCP_TOOLS = [
   'list_cms_sites',
   'get_agency_branding',
   'list_agency_playbooks',
-  'get_agency_playbook'
+  'get_agency_playbook',
+  'get_whatsapp_inbox',
+  'get_whatsapp_thread'
 ];
 
 const ALL_MCP_TOOLS = [
   ...READ_ONLY_MCP_TOOLS,
   'create_lead_from_whatsapp',
+  'send_whatsapp_message',
+  'set_whatsapp_handoff',
   'update_lead_intelligence',
   'update_lead_stage',
   'add_lead_note',
@@ -227,6 +275,105 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
             },
           },
           required: ['empresa', 'contacto', 'telefono', 'conversationSummary', 'temperature', 'nextAction'],
+        },
+      },
+      {
+        name: 'get_whatsapp_inbox',
+        description: 'Lista la bandeja de entrada de WhatsApp del CRM con el último mensaje de cada cliente, estado exacto de la ventana de gracia de 24 horas de Meta y si el chat está en modo IA o escalado a humano.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            onlyOpenWindow: {
+              type: 'boolean',
+              description: 'Si es true, devuelve solo conversaciones con ventana de 24h activa para responder',
+              default: false,
+            },
+            onlyUnread: {
+              type: 'boolean',
+              description: 'Si es true, devuelve solo chats con mensajes sin leer',
+              default: false,
+            },
+            handoffMode: {
+              type: 'string',
+              description: 'Filtrar por modo de atención: ALL, ai o human',
+              enum: ['ALL', 'ai', 'human'],
+              default: 'ALL',
+            },
+            limit: {
+              type: 'number',
+              description: 'Máximo de conversaciones a retornar (por defecto 20)',
+              default: 20,
+            },
+          },
+        },
+      },
+      {
+        name: 'get_whatsapp_thread',
+        description: 'Obtiene el historial de mensajes de WhatsApp de un cliente/lead (por ID o teléfono), incluyendo el estado en vivo de su ventana de 24h de Meta y modo de escalado.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            leadIdOrPhone: {
+              type: 'string',
+              description: 'ID del lead en el CRM o número de teléfono del cliente',
+            },
+            limit: {
+              type: 'number',
+              description: 'Cantidad de mensajes recientes a retornar (por defecto 25)',
+              default: 25,
+            },
+          },
+          required: ['leadIdOrPhone'],
+        },
+      },
+      {
+        name: 'send_whatsapp_message',
+        description: 'Envía una respuesta de texto por Meta WhatsApp Cloud API directamente desde el CRM (sin usar navegador). Respeta estrictamente el candado de ventana de gracia de 24h y se bloquea automáticamente si el chat fue escalado a humano.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            leadIdOrPhone: {
+              type: 'string',
+              description: 'ID del lead en el CRM o número de teléfono con código de país',
+            },
+            text: {
+              type: 'string',
+              description: 'Texto de la respuesta a enviar al cliente por WhatsApp',
+            },
+            conversationSummary: {
+              type: 'string',
+              description: 'Resumen actualizado opcional para guardar en la ficha del cliente al mismo tiempo',
+            },
+            temperature: {
+              type: 'string',
+              description: 'Temperatura comercial actualizada opcional',
+              enum: ['caliente', 'tibio', 'frio'],
+            },
+          },
+          required: ['leadIdOrPhone', 'text'],
+        },
+      },
+      {
+        name: 'set_whatsapp_handoff',
+        description: 'Escala una conversación de WhatsApp a atención humana (pausando respuestas automáticas de IA) o la devuelve al modo asistido por IA.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            leadIdOrPhone: {
+              type: 'string',
+              description: 'ID del lead o número de teléfono del cliente',
+            },
+            handoffMode: {
+              type: 'string',
+              description: '"human" para pausar IA y escalar a humano; "ai" para reactivar asistencia IA',
+              enum: ['human', 'ai'],
+            },
+            reason: {
+              type: 'string',
+              description: 'Motivo del escalado o nota interna para el equipo humano',
+            },
+          },
+          required: ['leadIdOrPhone', 'handoffMode'],
         },
       },
       {
@@ -1161,6 +1308,187 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       };
     }
 
+    if (name === 'get_whatsapp_inbox') {
+      const leads = await getCrmLeadsAsync();
+      const metaStatus = getMetaWhatsAppConfigStatus();
+      const safetyMarginMinutes = metaStatus.settings?.safetyMarginMinutes ?? 5;
+      const onlyOpenWindow = Boolean(args.onlyOpenWindow);
+      const onlyUnread = Boolean(args.onlyUnread);
+      const handoffFilter = args.handoffMode || 'ALL';
+      const limit = Math.max(1, Math.min(100, Number(args.limit) || 20));
+
+      const items = leads
+        .filter(l => !l.archivado && (l.whatsappData?.mensajes?.length > 0 || l.telefono || l.whatsappData?.telefono))
+        .map(l => {
+          const mensajes = l.whatsappData?.mensajes || [];
+          const lastMsg = mensajes[mensajes.length - 1] || null;
+          const window24h = evaluate24hWindow(l, { safetyMarginMinutes });
+          const handoffMode = l.whatsappData?.handoffMode || 'ai';
+          const unreadCount = l.whatsappData?.unreadCount || 0;
+          const sortTs =
+            lastMsg?.timestampIso ||
+            l.whatsappData?.lastInboundAt ||
+            l.whatsappData?.lastOutboundAt ||
+            l.whatsappData?.ultimoMensajeFecha ||
+            l.actualizadoEn ||
+            '';
+          return {
+            leadId: l.id,
+            empresa: l.empresa,
+            contacto: l.contacto,
+            telefono: l.whatsappData?.telefono || l.telefono || '',
+            etapa: l.etapa,
+            temperatura: l.whatsappData?.temperatura || l.temperatura || 'tibio',
+            handoffMode,
+            unreadCount,
+            window24h,
+            lastMessage: lastMsg
+              ? {
+                  emisor: lastMsg.emisor,
+                  texto: lastMsg.texto,
+                  fechaHora: lastMsg.fechaHora,
+                  timestampIso: lastMsg.timestampIso || null
+                }
+              : null,
+            _sortTs: sortTs
+          };
+        })
+        .filter(item => {
+          if (onlyOpenWindow && !item.window24h.isOpen) return false;
+          if (onlyUnread && item.unreadCount <= 0) return false;
+          if (handoffFilter !== 'ALL' && item.handoffMode !== handoffFilter) return false;
+          return true;
+        })
+        .sort((a, b) => String(b._sortTs).localeCompare(String(a._sortTs)))
+        .slice(0, limit)
+        .map(({ _sortTs, ...rest }) => rest);
+
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            metaConfigured: metaStatus.configured,
+            strict24hWindowGuard: metaStatus.settings?.strict24hWindowGuard ?? true,
+            total: items.length,
+            conversations: items
+          }, null, 2)
+        }]
+      };
+    }
+
+    if (name === 'get_whatsapp_thread') {
+      const target = String(args.leadIdOrPhone || '').trim();
+      const limit = Math.max(1, Math.min(100, Number(args.limit) || 25));
+      let lead = await getCrmLeadByIdAsync(target);
+      if (!lead) {
+        const leads = await getCrmLeadsAsync();
+        lead = leads.find(l => phonesMatch(l.telefono || l.whatsappData?.telefono || '', target)) || null;
+      }
+      if (!lead) {
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ ok: false, error: `No se encontró un lead o chat con "${target}".` }) }]
+        };
+      }
+      const metaStatus = getMetaWhatsAppConfigStatus();
+      const window24h = evaluate24hWindow(lead, { safetyMarginMinutes: metaStatus.settings?.safetyMarginMinutes ?? 5 });
+      const mensajes = (lead.whatsappData?.mensajes || []).slice(-limit);
+
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            ok: true,
+            leadId: lead.id,
+            empresa: lead.empresa,
+            contacto: lead.contacto,
+            telefono: lead.whatsappData?.telefono || lead.telefono || '',
+            etapa: lead.etapa,
+            temperatura: lead.whatsappData?.temperatura || lead.temperatura || 'tibio',
+            resumenEjecutivo: lead.whatsappData?.resumenEjecutivo || lead.resumenEjecutivo || '',
+            handoffMode: lead.whatsappData?.handoffMode || 'ai',
+            handoffReason: lead.whatsappData?.handoffReason || '',
+            strict24hWindowGuard: metaStatus.settings?.strict24hWindowGuard ?? true,
+            window24h,
+            mensajes
+          }, null, 2)
+        }]
+      };
+    }
+
+    if (name === 'send_whatsapp_message') {
+      const target = String(args.leadIdOrPhone || '').trim();
+      const text = String(args.text || '').trim();
+      let lead = await getCrmLeadByIdAsync(target);
+      if (!lead) {
+        const leads = await getCrmLeadsAsync();
+        lead = leads.find(l => phonesMatch(l.telefono || l.whatsappData?.telefono || '', target)) || null;
+      }
+
+      const result = await sendMetaWhatsAppMessage({
+        leadId: lead?.id || null,
+        telefono: lead ? null : target,
+        text,
+        sender: 'ai'
+      });
+
+      if (result.ok && result.leadId && (args.conversationSummary || args.temperature)) {
+        await updateWhatsAppLeadMetaAsync(result.leadId, {
+          ...(args.conversationSummary ? { resumenEjecutivo: args.conversationSummary } : {}),
+          ...(args.temperature ? { temperatura: args.temperature } : {})
+        });
+      }
+
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            ok: result.ok,
+            blocked: Boolean(result.blocked),
+            code: result.code || null,
+            messageId: result.messageId || null,
+            leadId: result.leadId || null,
+            to: result.to || null,
+            window24h: result.window || null,
+            error: result.error || null
+          }, null, 2)
+        }]
+      };
+    }
+
+    if (name === 'set_whatsapp_handoff') {
+      const target = String(args.leadIdOrPhone || '').trim();
+      let lead = await getCrmLeadByIdAsync(target);
+      if (!lead) {
+        const leads = await getCrmLeadsAsync();
+        lead = leads.find(l => phonesMatch(l.telefono || l.whatsappData?.telefono || '', target)) || null;
+      }
+      if (!lead) {
+        return {
+          content: [{ type: 'text', text: JSON.stringify({ ok: false, error: `No se encontró lead para "${target}".` }) }]
+        };
+      }
+      const updated = await updateWhatsAppLeadMetaAsync(lead.id, {
+        handoffMode: args.handoffMode,
+        handoffReason: args.reason || ''
+      });
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            ok: true,
+            leadId: updated.id,
+            empresa: updated.empresa,
+            handoffMode: updated.whatsappData?.handoffMode,
+            handoffReason: updated.whatsappData?.handoffReason || '',
+            mensaje:
+              args.handoffMode === 'human'
+                ? '🛑 Chat escalado a atención humana. Las respuestas automáticas de IA quedan pausadas.'
+                : '🤖 Chat devuelto a modo asistido por IA.'
+          }, null, 2)
+        }]
+      };
+    }
+
     if (name === 'get_pipeline_leads') {
       const leads = await getCrmLeadsAsync();
       const stage = args.stage || 'ALL';
@@ -1674,12 +2002,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const statusFilter = (args.status || 'ALL').toLowerCase();
       const includeDeleted = Boolean(args.includeDeleted);
 
-      let sprintTasksMap = null;
-      try {
-        sprintTasksMap = await fetchAppStateFromCloud('sprint_tasks_by_project');
-      } catch {
-        // Fallback silencioso si app_state no está accesible
-      }
+      const [sprintTasksMap, workData] = await Promise.all([
+        fetchAppStateFromCloud('sprint_tasks_by_project').catch(() => null),
+        fetchWorkCollectionsForAllProjects()
+      ]);
 
       const filtered = proyectos.filter(p => {
         if (!p) return false;
@@ -1695,15 +2021,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           text: JSON.stringify({
             total: filtered.length,
             proyectos: filtered.map(p => {
-              const tasks = sprintTasksMap && Array.isArray(sprintTasksMap[p.id]) ? sprintTasksMap[p.id] : null;
+              const summary = computeProjectWorkSummary(p, {
+                workLists: workData.workLists,
+                workTasks: workData.workTasks,
+                sprintTasksMap
+              });
               let progreso = p.seguimiento?.porcentajeAvance;
-              if (progreso === undefined || progreso === null) {
-                if (tasks && tasks.length > 0) {
-                  const done = tasks.filter(t => t.columna === 'completado').length;
-                  progreso = Math.round((done / tasks.length) * 100);
-                } else {
-                  progreso = 0;
-                }
+              if (summary.source === 'work_tasks') {
+                progreso = summary.progresoPorcentaje;
+              } else if (progreso === undefined || progreso === null) {
+                progreso = summary.totalTasks > 0 ? summary.progresoPorcentaje : 0;
               }
               return {
                 id: p.id,
@@ -1716,6 +2043,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 pais: p.pais || 'SV',
                 faseActual: p.faseActual ?? p.seguimiento?.faseActual ?? 1,
                 progreso,
+                totalTasks: summary.totalTasks,
+                completedTasks: summary.completedTasks,
+                workListsCount: summary.workListsCount,
+                fuenteTareas: summary.source,
                 fechaCreacion: p.fechaCreacion || null
               };
             })
@@ -1735,16 +2066,19 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         };
       }
 
-      const [sprintTasksMap, prdMap, repoVaultMap] = await Promise.all([
+      const [sprintTasksMap, prdMap, repoVaultMap, workData] = await Promise.all([
         fetchAppStateFromCloud('sprint_tasks_by_project').catch(() => null),
         fetchAppStateFromCloud('prd_by_project').catch(() => null),
-        fetchAppStateFromCloud('repo_vault_by_project').catch(() => null)
+        fetchAppStateFromCloud('repo_vault_by_project').catch(() => null),
+        fetchWorkCollectionsForProject(proj.id)
       ]);
 
       const devStatus = buildProjectDevStatus(proj, {
         sprintTasksMap,
         prdMap,
-        repoVaultMap
+        repoVaultMap,
+        workLists: workData.workLists,
+        workTasks: workData.workTasks
       });
 
       return {
