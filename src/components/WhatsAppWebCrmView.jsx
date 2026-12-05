@@ -1,0 +1,724 @@
+import React, { useState } from 'react';
+import {
+  Search,
+  Plus,
+  MessageSquare,
+  Clock,
+  ShieldCheck,
+  Users,
+  ExternalLink,
+  Briefcase,
+  CheckCheck,
+  AlertCircle,
+  X,
+  Smartphone,
+  Send,
+  Check,
+  ArrowLeft
+} from 'lucide-react';
+
+export default function WhatsAppWebCrmView({
+  leads = [],
+  filteredLeads = [],
+  pipelineStages = [],
+  selectedWaLeadId,
+  setSelectedWaLeadId,
+  waSearchTerm,
+  setWaSearchTerm,
+  waNotice,
+  metaWaStatus,
+  isUpdatingMetaSettings,
+  handleToggleStrict24hGuard,
+  computeClient24hWindow,
+  handleToggleHandoff,
+  metaWaMessageInput,
+  setMetaWaMessageInput,
+  metaWaError,
+  setMetaWaError,
+  isSendingMetaWa,
+  handleSendMetaWhatsApp,
+  handleStageChange,
+  handleUpdateWaMeta,
+  executiveSummaryInput,
+  setExecutiveSummaryInput,
+  requerimientosInput,
+  setRequerimientosInput,
+  objecionesInput,
+  setObjecionesInput,
+  proximoPasoInput,
+  setProximoPasoInput,
+  fechaProximoPasoInput,
+  setFechaProximoPasoInput,
+  handleSaveExecutiveBrief,
+  nuevaNotaInput,
+  setNuevaNotaInput,
+  handleAddQuickNote,
+  setIsNewChatModalOpen,
+  fullScreen = false
+}) {
+  const [showCrmDrawer, setShowCrmDrawer] = useState(!fullScreen);
+  const [drawerTab, setDrawerTab] = useState('ficha'); // 'ficha' | 'notas'
+  const [listFilter, setListFilter] = useState('ALL'); // 'ALL' | 'open24h' | 'human' | 'caliente'
+  const [mobileScreen, setMobileScreen] = useState('list'); // 'list' | 'chat' (móvil tipo app WhatsApp)
+
+  const safetyMargin = metaWaStatus?.settings?.safetyMarginMinutes ?? 5;
+  const isGuardOn = metaWaStatus?.settings?.strict24hWindowGuard ?? true;
+
+  const sidebarLeads = filteredLeads.filter((l) => {
+    const wa = l.whatsappData || {};
+    const q = (waSearchTerm || '').trim().toLowerCase();
+    if (q) {
+      const hay = `${l.contacto || ''} ${l.empresa || ''} ${wa.telefono || l.telefono || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    if (listFilter === 'open24h') {
+      return computeClient24hWindow(l, safetyMargin).isOpen;
+    }
+    if (listFilter === 'human') {
+      return wa.handoffMode === 'human';
+    }
+    if (listFilter === 'caliente') {
+      return (wa.temperatura || l.temperatura) === 'caliente';
+    }
+    return true;
+  });
+
+  const currentLead = leads.find((l) => l.id === selectedWaLeadId) || sidebarLeads[0] || filteredLeads[0] || null;
+  const waData = currentLead?.whatsappData || {};
+  const cleanPhone = (waData.telefono || currentLead?.telefono || '').replace(/[^\d]/g, '');
+  const win24 = currentLead ? computeClient24hWindow(currentLead, safetyMargin) : { isOpen: false, label: '' };
+  const isBlockedBy24h = Boolean(currentLead && isGuardOn && !win24.isOpen);
+  const handoffMode = waData.handoffMode || 'ai';
+  const chatMessages = Array.isArray(waData.mensajes) ? waData.mensajes : [];
+
+  const containerHeightClass = fullScreen
+    ? 'h-[100dvh] rounded-none border-0'
+    : 'h-[760px] max-h-[82vh] rounded-2xl border border-[#222e35] shadow-2xl';
+
+  return (
+    <div className={`bg-[#111b21] overflow-hidden flex flex-col text-[#e9edef] ${containerHeightClass}`}>
+      {/* Toast sutil si hay aviso */}
+      {waNotice && (
+        <div className="bg-[#00a884] text-[#111b21] text-xs font-bold px-4 py-1.5 text-center shrink-0">
+          {waNotice}
+        </div>
+      )}
+
+      {/* Workspace de 3 Columnas estilo WhatsApp Web Dark */}
+      <div className="flex-1 flex min-h-0 overflow-hidden relative">
+
+        {/* COLUMNA 1: LISTA DE CHATS (ESTILO WHATSAPP WEB) */}
+        <div
+          className={`${
+            mobileScreen === 'chat' ? 'hidden md:flex' : 'flex'
+          } w-full md:w-[320px] lg:w-[350px] shrink-0 bg-[#111b21] border-r border-[#222e35] flex-col min-h-0`}
+        >
+          {/* Header Izquierdo (#202c33) */}
+          <div className="h-[58px] px-4 bg-[#202c33] border-b border-[#222e35] flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2.5">
+              <span className="font-bold text-[18px] text-[#e9edef] tracking-tight">Chats</span>
+              <span
+                className={`w-2 h-2 rounded-full ${metaWaStatus?.configured ? 'bg-[#00a884]' : 'bg-amber-400'}`}
+                title={metaWaStatus?.configured ? 'Meta Cloud API conectada' : 'Meta API pendiente de configurar'}
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={isUpdatingMetaSettings}
+                onClick={handleToggleStrict24hGuard}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 transition-colors ${
+                  isGuardOn
+                    ? 'bg-[#0a332c] text-[#00a884] hover:bg-[#0d4239]'
+                    : 'bg-rose-500/20 text-rose-300 hover:bg-rose-500/30'
+                }`}
+                title={
+                  isGuardOn
+                    ? 'Candado 24h ACTIVADO: bloquea envíos fuera de la ventana gratuita de Meta'
+                    : 'Candado 24h DESACTIVADO: permite intentar envíos fuera de las 24h'
+                }
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{isGuardOn ? '24h ON' : '24h OFF'}</span>
+              </button>
+
+              {setIsNewChatModalOpen && (
+                <button
+                  type="button"
+                  onClick={() => setIsNewChatModalOpen(true)}
+                  className="w-8 h-8 rounded-full hover:bg-[#2a3942] text-[#aebac1] hover:text-[#e9edef] flex items-center justify-center transition-colors"
+                  title="Nuevo contacto / chat"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Buscador + Filtros en píldora estilo WhatsApp Web */}
+          <div className="px-3 pt-2.5 pb-2 space-y-2 border-b border-[#222e35] shrink-0">
+            <div className="relative">
+              <Search className="w-4 h-4 text-[#8696a0] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Buscar o empezar un chat..."
+                value={waSearchTerm}
+                onChange={(e) => setWaSearchTerm(e.target.value)}
+                className="w-full bg-[#202c33] rounded-lg pl-10 pr-3 py-1.5 text-[13px] text-[#e9edef] placeholder:text-[#8696a0] focus:outline-none focus:ring-1 focus:ring-[#00a884]/60"
+              />
+            </div>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {[
+                { id: 'ALL', label: 'Todos' },
+                { id: 'open24h', label: '24h Activa' },
+                { id: 'human', label: 'Escalados' },
+                { id: 'caliente', label: '🔥 Calientes' }
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setListFilter(pill.id)}
+                  className={`px-3 py-1 rounded-full text-xs font-medium transition-colors shrink-0 ${
+                    listFilter === pill.id
+                      ? 'bg-[#0a332c] text-[#00a884]'
+                      : 'bg-[#202c33] text-[#8696a0] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Lista Scrolleable de Conversaciones */}
+          <div className="flex-1 overflow-y-auto divide-y divide-[#222e35]/70">
+            {sidebarLeads.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#8696a0]">
+                No hay chats que coincidan con este filtro.
+              </div>
+            ) : (
+              sidebarLeads.map((leadItem) => {
+                const itemWa = leadItem.whatsappData || {};
+                const isSelected = currentLead?.id === leadItem.id;
+                const itemWin = computeClient24hWindow(leadItem, safetyMargin);
+                const lastMsg = Array.isArray(itemWa.mensajes) && itemWa.mensajes.length > 0
+                  ? itemWa.mensajes[itemWa.mensajes.length - 1]
+                  : null;
+                const previewText = lastMsg?.texto || itemWa.resumenEjecutivo || leadItem.empresa || 'Sin mensajes aún';
+                const unread = itemWa.unreadCount || 0;
+
+                return (
+                  <button
+                    key={leadItem.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedWaLeadId(leadItem.id);
+                      if (setMetaWaError) setMetaWaError(null);
+                      setMobileScreen('chat');
+                    }}
+                    className={`w-full text-left px-3.5 py-3 flex items-center gap-3 transition-colors ${
+                      isSelected ? 'bg-[#2a3942]' : 'hover:bg-[#202c33]'
+                    }`}
+                  >
+                    {/* Avatar circular WhatsApp */}
+                    <div className="relative shrink-0">
+                      <div className="w-11 h-11 rounded-full bg-[#2a3942] border border-[#374248] flex items-center justify-center font-bold text-[#e9edef] text-sm">
+                        {(leadItem.contacto || leadItem.empresa || 'C').charAt(0).toUpperCase()}
+                      </div>
+                      <span
+                        className={`w-3 h-3 rounded-full border-2 border-[#111b21] absolute -bottom-0.5 -right-0.5 ${
+                          itemWin.isOpen ? 'bg-[#00a884]' : 'bg-[#667781]'
+                        }`}
+                        title={itemWin.isOpen ? `Ventana 24h activa (${itemWin.label})` : 'Ventana 24h expirada'}
+                      />
+                    </div>
+
+                    {/* Nombre, hora y vista previa */}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-[14px] text-[#e9edef] truncate">
+                          {leadItem.contacto || leadItem.empresa}
+                        </span>
+                        <span className={`text-[11px] shrink-0 ${unread > 0 ? 'text-[#00a884] font-semibold' : 'text-[#8696a0]'}`}>
+                          {lastMsg?.fechaHora || itemWa.ultimoMensajeFecha || ''}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <p className="text-[12.5px] text-[#8696a0] truncate flex items-center gap-1">
+                          {lastMsg?.emisor === 'agencia' && (
+                            <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb] shrink-0 inline" />
+                          )}
+                          <span className="truncate">{previewText}</span>
+                        </p>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          {itemWa.handoffMode === 'human' && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-semibold" title="Escalado a humano">
+                              👤
+                            </span>
+                          )}
+                          {unread > 0 && (
+                            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#00a884] text-[#111b21] text-[10px] font-bold flex items-center justify-center">
+                              {unread}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+
+        {/* COLUMNA 2: CONVERSACIÓN ACTIVA (WHATSAPP WEB DARK CANVAS) */}
+        <div
+          className={`${
+            mobileScreen === 'list' ? 'hidden md:flex' : 'flex'
+          } flex-1 min-w-0 flex-col bg-[#0b141a] min-h-0`}
+        >
+          {!currentLead ? (
+            <div className="flex-1 bg-[#222e35] flex flex-col items-center justify-center text-center p-8 space-y-3">
+              <div className="w-16 h-16 rounded-full bg-[#2a3942] flex items-center justify-center text-[#8696a0]">
+                <MessageSquare className="w-8 h-8" />
+              </div>
+              <h4 className="text-lg font-light text-[#e9edef]">WhatsApp CRM · Goglite</h4>
+              <p className="text-xs text-[#8696a0] max-w-sm">
+                Selecciona un chat a la izquierda para conversar desde Meta Cloud API o gestionar la ficha del cliente.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* Header del Chat (#202c33, 58px) */}
+              <div className="h-[58px] px-3 md:px-4 bg-[#202c33] border-b border-[#222e35] flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setMobileScreen('list')}
+                    className="md:hidden w-8 h-8 rounded-full hover:bg-[#2a3942] text-[#aebac1] flex items-center justify-center shrink-0"
+                    title="Volver a chats"
+                  >
+                    <ArrowLeft className="w-5 h-5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowCrmDrawer((prev) => !prev)}
+                    className="flex items-center gap-3 min-w-0 text-left hover:opacity-90 transition-opacity"
+                    title="Abrir o cerrar Info. del contacto (CRM)"
+                  >
+                    <div className="w-10 h-10 rounded-full bg-[#2a3942] border border-[#374248] flex items-center justify-center font-bold text-[#e9edef] text-sm shrink-0">
+                      {(currentLead.contacto || currentLead.empresa || 'C').charAt(0).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[14.5px] text-[#e9edef] truncate leading-tight">
+                        {currentLead.contacto || currentLead.empresa}
+                      </div>
+                      <div className="text-[12px] text-[#8696a0] truncate mt-0.5">
+                        {currentLead.empresa ? `${currentLead.empresa} · ` : ''}
+                        {waData.telefono || currentLead.telefono || 'Sin teléfono'}
+                      </div>
+                    </div>
+                  </button>
+                </div>
+
+                {/* Acciones limpias del header */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium ${
+                      win24.isOpen
+                        ? 'bg-[#0a332c] text-[#00a884]'
+                        : 'bg-[#2a3942] text-[#8696a0]'
+                    }`}
+                    title="Estado de la ventana de gracia gratuita de 24h de Meta"
+                  >
+                    <Clock className="w-3 h-3" />
+                    <span>{win24.isOpen ? win24.label : '24h expirada'}</span>
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleHandoff(currentLead)}
+                    className={`px-2.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                      handoffMode === 'human'
+                        ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                        : 'bg-[#2a3942] text-[#d1d7db] hover:bg-[#374248]'
+                    }`}
+                    title="Alternar entre asistencia IA (MCP) y Escalado a Humano"
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span className="hidden lg:inline">{handoffMode === 'human' ? 'Humano' : 'IA Activa'}</span>
+                  </button>
+
+                  <a
+                    href={cleanPhone ? `https://web.whatsapp.com/send?phone=${cleanPhone}` : 'https://web.whatsapp.com/'}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-8 h-8 rounded-full hover:bg-[#2a3942] text-[#aebac1] hover:text-[#00a884] flex items-center justify-center transition-colors"
+                    title="Abrir este contacto en WhatsApp Web (tu línea personal)"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowCrmDrawer((prev) => !prev)}
+                    className={`px-2.5 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-colors ${
+                      showCrmDrawer
+                        ? 'bg-[#0a332c] text-[#00a884]'
+                        : 'hover:bg-[#2a3942] text-[#aebac1]'
+                    }`}
+                    title="Mostrar u ocultar panel de Info. del contacto (CRM)"
+                  >
+                    <Briefcase className="w-3.5 h-3.5" />
+                    <span className="hidden xl:inline">CRM</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Lienzo de Mensajes estilo WhatsApp Web Dark */}
+              <div
+                className="flex-1 overflow-y-auto px-4 md:px-10 py-5 space-y-2"
+                style={{
+                  backgroundColor: '#0b141a',
+                  backgroundImage: 'radial-gradient(rgba(134, 150, 160, 0.08) 1px, transparent 1px)',
+                  backgroundSize: '20px 20px'
+                }}
+              >
+                <div className="flex justify-center mb-3">
+                  <span className="px-3 py-1 rounded-lg bg-[#182229] text-[#8696a0] text-[11px] shadow-sm text-center">
+                    Canal oficial Meta Cloud API · {handoffMode === 'human' ? 'Atención humana activa (IA pausada)' : 'Asistencia IA disponible'}
+                  </span>
+                </div>
+
+                {chatMessages.length === 0 ? (
+                  <div className="flex justify-center pt-10">
+                    <div className="bg-[#182229] border border-[#222e35] rounded-xl px-5 py-4 text-center max-w-sm space-y-1">
+                      <p className="text-xs text-[#e9edef] font-medium">Sin mensajes en este chat</p>
+                      <p className="text-[11px] text-[#8696a0]">
+                        Cuando el cliente escriba a tu línea de soporte, los mensajes aparecerán aquí en tiempo real.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  chatMessages.map((m, i) => {
+                    const isOut = m.emisor === 'agencia';
+                    return (
+                      <div key={m.id || i} className={`flex ${isOut ? 'justify-end' : 'justify-start'}`}>
+                        <div
+                          className={`max-w-[82%] md:max-w-[68%] px-3 py-2 text-[13.5px] leading-[1.45] shadow-sm ${
+                            isOut
+                              ? 'bg-[#005c4b] text-[#e9edef] rounded-lg rounded-tr-none'
+                              : 'bg-[#202c33] text-[#e9edef] rounded-lg rounded-tl-none'
+                          }`}
+                        >
+                          <p className="whitespace-pre-wrap break-words">{m.texto}</p>
+                          <div className="flex items-center justify-end gap-1.5 mt-1 text-[10.5px] text-[#ffffff99]">
+                            {m.origen === 'meta_cloud_api_mcp' && (
+                              <span className="text-[#a5f3fc] font-semibold">IA</span>
+                            )}
+                            <span>{m.fechaHora || ''}</span>
+                            {isOut && (
+                              <CheckCheck className={`w-3.5 h-3.5 ${m.status === 'read' ? 'text-[#53bdeb]' : 'text-[#ffffff88]'}`} />
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Aviso de error de envío si ocurrió */}
+              {metaWaError && (
+                <div className="px-4 py-2 bg-[#182229] border-t border-[#222e35] text-amber-300 text-xs flex items-center justify-between gap-2 shrink-0">
+                  <span className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{metaWaError}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMetaWaError(null)}
+                    className="text-[#8696a0] hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              {/* Barra Inferior de Escritura estilo WhatsApp Web (#202c33) */}
+              <div className="px-3 md:px-4 py-2.5 bg-[#202c33] border-t border-[#222e35] shrink-0">
+                {isBlockedBy24h ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[#111b21] border border-[#2a3942] rounded-xl px-3.5 py-2">
+                    <div className="flex items-center gap-2 text-xs text-[#aebac1]">
+                      <ShieldCheck className="w-4 h-4 text-[#00a884] shrink-0" />
+                      <span>
+                        <strong className="text-[#e9edef]">Candado 24h activo:</strong> ventana gratuita expirada. Espera respuesta o continúa en WhatsApp Web.
+                      </span>
+                    </div>
+                    <a
+                      href={cleanPhone ? `https://web.whatsapp.com/send?phone=${cleanPhone}` : 'https://web.whatsapp.com/'}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="px-3 py-1.5 rounded-lg bg-[#00a884] hover:bg-[#06cf9c] text-[#111b21] font-bold text-xs flex items-center gap-1.5 shrink-0 transition-colors"
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span>Abrir en WhatsApp Web</span>
+                    </a>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="text"
+                      value={metaWaMessageInput}
+                      onChange={(e) => {
+                        setMetaWaMessageInput(e.target.value);
+                        if (metaWaError) setMetaWaError(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey && !isSendingMetaWa) {
+                          e.preventDefault();
+                          handleSendMetaWhatsApp(currentLead);
+                        }
+                      }}
+                      disabled={isSendingMetaWa}
+                      placeholder="Escribe un mensaje"
+                      className="flex-1 bg-[#2a3942] rounded-lg px-4 py-2.5 text-[14px] text-[#e9edef] placeholder:text-[#8696a0] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={isSendingMetaWa || !metaWaMessageInput.trim()}
+                      onClick={() => handleSendMetaWhatsApp(currentLead)}
+                      className="w-10 h-10 rounded-full bg-[#00a884] hover:bg-[#06cf9c] disabled:bg-[#2a3942] disabled:text-[#667781] text-[#111b21] flex items-center justify-center transition-colors shrink-0"
+                      title="Enviar mensaje por Meta Cloud API"
+                    >
+                      <Send className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* COLUMNA 3: PANEL "INFO. DEL CONTACTO (CRM)" COLAPSABLE (ESTILO WHATSAPP WEB) */}
+        {currentLead && showCrmDrawer && (
+          <div className="absolute inset-0 z-20 lg:static lg:z-auto w-full lg:w-[320px] xl:w-[340px] shrink-0 bg-[#111b21] border-l border-[#222e35] flex flex-col min-h-0">
+            {/* Header del Panel Info */}
+            <div className="h-[58px] px-4 bg-[#202c33] border-b border-[#222e35] flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowCrmDrawer(false)}
+                  className="text-[#aebac1] hover:text-[#e9edef] transition-colors"
+                  title="Cerrar panel"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+                <span className="font-medium text-[14px] text-[#e9edef]">Info. del contacto</span>
+              </div>
+
+              <div className="flex items-center bg-[#111b21] rounded-lg p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab('ficha')}
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                    drawerTab === 'ficha' ? 'bg-[#2a3942] text-[#00a884]' : 'text-[#8696a0] hover:text-[#e9edef]'
+                  }`}
+                >
+                  Ficha
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerTab('notas')}
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                    drawerTab === 'notas' ? 'bg-[#2a3942] text-[#00a884]' : 'text-[#8696a0] hover:text-[#e9edef]'
+                  }`}
+                >
+                  Notas
+                </button>
+              </div>
+            </div>
+
+            {/* Contenido del Panel Info */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              {drawerTab === 'ficha' ? (
+                <>
+                  <div className="space-y-3 pb-4 border-b border-[#222e35]">
+                    <div>
+                      <label className="text-[11px] text-[#8696a0] block mb-1">Etapa del embudo</label>
+                      <select
+                        value={currentLead.etapa}
+                        onChange={(e) => handleStageChange(currentLead.id, e.target.value)}
+                        className="w-full bg-[#202c33] border border-[#2a3942] rounded-lg px-3 py-2 text-xs text-[#e9edef] font-medium focus:outline-none focus:border-[#00a884]"
+                      >
+                        {pipelineStages.map((st) => (
+                          <option key={st.id} value={st.id} className="bg-[#202c33] text-[#e9edef]">
+                            {st.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] text-[#8696a0] block mb-1.5">Temperatura</label>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[
+                          { id: 'caliente', label: '🔥 Caliente' },
+                          { id: 'tibio', label: '🟡 Tibio' },
+                          { id: 'frio', label: '❄️ Frío' }
+                        ].map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => handleUpdateWaMeta(currentLead.id, { temperatura: t.id })}
+                            className={`py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                              (waData.temperatura || 'tibio') === t.id
+                                ? 'bg-[#0a332c] text-[#00a884] border-[#00a884]/50'
+                                : 'bg-[#202c33] text-[#8696a0] border-transparent hover:text-[#e9edef]'
+                            }`}
+                          >
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] text-[#8696a0] block">Resumen ejecutivo</label>
+                    <textarea
+                      rows={4}
+                      value={executiveSummaryInput}
+                      onChange={(e) => setExecutiveSummaryInput(e.target.value)}
+                      placeholder="Acuerdos, contexto y estado actual del cliente..."
+                      className="w-full bg-[#202c33] border border-[#2a3942] rounded-lg p-2.5 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884] resize-none leading-relaxed"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-[11px] text-[#8696a0] block">Próximo paso</label>
+                    <input
+                      type="text"
+                      value={proximoPasoInput}
+                      onChange={(e) => setProximoPasoInput(e.target.value)}
+                      placeholder="Ej: Enviar propuesta mañana 10 AM"
+                      className="w-full bg-[#202c33] border border-[#2a3942] rounded-lg px-3 py-2 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884]"
+                    />
+                    <input
+                      type="date"
+                      value={fechaProximoPasoInput}
+                      onChange={(e) => setFechaProximoPasoInput(e.target.value)}
+                      className="w-full bg-[#202c33] border border-[#2a3942] rounded-lg px-3 py-1.5 text-xs text-[#aebac1] focus:outline-none focus:border-[#00a884]"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSaveExecutiveBrief(currentLead.id, {
+                      resumenEjecutivo: executiveSummaryInput,
+                      requerimientos: requerimientosInput,
+                      objeciones: objecionesInput,
+                      proximoPaso: proximoPasoInput,
+                      fechaProximoPaso: fechaProximoPasoInput
+                    })}
+                    className="w-full py-2 rounded-lg bg-[#00a884] hover:bg-[#06cf9c] text-[#111b21] font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Guardar cambios</span>
+                  </button>
+                </>
+              ) : (
+                <>
+                  <div className="space-y-2.5 pb-4 border-b border-[#222e35]">
+                    <div>
+                      <label className="text-[11px] text-[#8696a0] block mb-1">Requerimientos</label>
+                      <textarea
+                        rows={2}
+                        value={requerimientosInput}
+                        onChange={(e) => setRequerimientosInput(e.target.value)}
+                        placeholder="Qué necesita el cliente..."
+                        className="w-full bg-[#202c33] border border-[#2a3942] rounded-lg p-2 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884] resize-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] text-[#8696a0] block mb-1">Objeciones</label>
+                      <textarea
+                        rows={2}
+                        value={objecionesInput}
+                        onChange={(e) => setObjecionesInput(e.target.value)}
+                        placeholder="Frenos o dudas detectadas..."
+                        className="w-full bg-[#202c33] border border-[#2a3942] rounded-lg p-2 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884] resize-none"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSaveExecutiveBrief(currentLead.id, {
+                        resumenEjecutivo: executiveSummaryInput,
+                        requerimientos: requerimientosInput,
+                        objeciones: objecionesInput,
+                        proximoPaso: proximoPasoInput,
+                        fechaProximoPaso: fechaProximoPasoInput
+                      })}
+                      className="w-full py-1.5 rounded-lg bg-[#2a3942] hover:bg-[#374248] text-[#e9edef] font-semibold text-xs transition-colors"
+                    >
+                      Guardar detalles
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <label className="text-[11px] text-[#8696a0] block">Notas rápidas</label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={nuevaNotaInput}
+                        onChange={(e) => setNuevaNotaInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddQuickNote(currentLead.id);
+                          }
+                        }}
+                        placeholder="Añadir nota..."
+                        className="flex-1 bg-[#202c33] border border-[#2a3942] rounded-lg px-2.5 py-1.5 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleAddQuickNote(currentLead.id)}
+                        disabled={!nuevaNotaInput.trim()}
+                        className="w-8 h-8 rounded-lg bg-[#00a884] hover:bg-[#06cf9c] disabled:bg-[#2a3942] disabled:text-[#667781] text-[#111b21] flex items-center justify-center shrink-0"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="space-y-2">
+                      {(!currentLead.interacciones || currentLead.interacciones.length === 0) ? (
+                        <p className="text-xs text-[#667781] text-center py-3">Sin notas registradas aún.</p>
+                      ) : (
+                        currentLead.interacciones.slice(0, 8).map((item, idx) => (
+                          <div key={item.id || idx} className="p-2.5 rounded-lg bg-[#202c33] text-xs space-y-0.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-[#e9edef] text-[11px] truncate">{item.titulo || 'Nota'}</span>
+                              <span className="text-[10px] text-[#8696a0] shrink-0">{item.fecha}</span>
+                            </div>
+                            <p className="text-[#aebac1] text-[11px] leading-relaxed">{item.detalle}</p>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+      </div>
+    </div>
+  );
+}
