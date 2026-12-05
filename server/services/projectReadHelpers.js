@@ -265,78 +265,362 @@ export function findProjectByIdentifier(proyectos, projectId) {
   );
 }
 
+const VALID_COLUMNAS = new Set(['backlog', 'desarrollo', 'staging', 'completado']);
+
 /**
- * Construye el estado de desarrollo completo de un proyecto (12 fases Playbook, horas, PRD y bóveda).
+ * Mapea una tarea normalizada de `work_tasks` (con su lista opcional de `work_lists`)
+ * a las columnas canónicas heredadas: backlog | desarrollo | staging | completado.
  */
-export function buildProjectDevStatus(proj, { sprintTasksMap = null, prdMap = null, repoVaultMap = null } = {}) {
-  const projectSprintRaw = sprintTasksMap && Array.isArray(sprintTasksMap[proj.id])
-    ? sprintTasksMap[proj.id]
+export function mapWorkTaskStatusToColumna(task, list = null) {
+  if (!task || typeof task !== 'object') return 'backlog';
+
+  const statuses = Array.isArray(list?.statuses) ? list.statuses : [];
+  const statusObj = task.statusId
+    ? statuses.find(s => s && s.id === task.statusId)
     : null;
-  const sprintBoardInicializado = Boolean(projectSprintRaw && projectSprintRaw.length > 0);
+
+  const rawCategory = String(task.statusCategory || statusObj?.category || '')
+    .trim()
+    .toLowerCase();
+  const rawLabel = String(
+    task.statusLabel || statusObj?.label || task.statusId || ''
+  )
+    .trim()
+    .toLowerCase();
+
+  if (rawCategory === 'not_started' || rawCategory === 'backlog') {
+    return 'backlog';
+  }
+  if (rawCategory === 'done' || rawCategory === 'closed' || rawCategory === 'completado') {
+    return 'completado';
+  }
+  if (rawCategory === 'review') {
+    return 'staging';
+  }
+  if (rawCategory === 'active' || rawCategory === 'in_progress') {
+    if (
+      rawLabel.includes('staging') ||
+      rawLabel.includes('qa') ||
+      rawLabel.includes('revisión') ||
+      rawLabel.includes('revision') ||
+      rawLabel.includes('aprobación') ||
+      rawLabel.includes('aprobacion') ||
+      rawLabel.includes('declarar') ||
+      rawLabel.includes('review') ||
+      statusObj?.id === 'st_staging' ||
+      statusObj?.id === 'st_rev'
+    ) {
+      return 'staging';
+    }
+    return 'desarrollo';
+  }
+
+  const fallbackCol = String(task.columna || '').trim().toLowerCase();
+  if (VALID_COLUMNAS.has(fallbackCol)) return fallbackCol;
+
+  return 'backlog';
+}
+
+function mapWorkPriority(task) {
+  if (task?.prioridad) return task.prioridad;
+  const p = String(task?.priority || '').trim().toLowerCase();
+  if (p === 'urgent') return 'urgente';
+  if (p === 'high') return 'alta';
+  if (p === 'low') return 'baja';
+  return 'media';
+}
+
+function resolveWorkHours(task, hoursField, minutesField, fallback = 0) {
+  if (task?.[hoursField] !== undefined && task?.[hoursField] !== null) {
+    return Number(task[hoursField]) || 0;
+  }
+  if (task?.[minutesField] !== undefined && task?.[minutesField] !== null) {
+    return Number(((Number(task[minutesField]) || 0) / 60).toFixed(2));
+  }
+  return Number(fallback) || 0;
+}
+
+/**
+ * Calcula un resumen ligero de tareas y progreso para un proyecto a partir de
+ * `work_lists` + `work_tasks`, o con fallback transparente a `sprintTasksMap`.
+ */
+export function computeProjectWorkSummary(
+  proj,
+  { workLists = null, workTasks = null, sprintTasksMap = null } = {}
+) {
+  const projId = proj?.id;
+  const projLists = Array.isArray(workLists)
+    ? workLists.filter(l => l && !l.archived && (!l.proyectoId && !l.projectId ? true : (l.proyectoId === projId || l.projectId === projId)))
+    : [];
+  const listById = new Map(projLists.map(l => [l.id, l]));
+
+  const rawProjWorkTasks = Array.isArray(workTasks)
+    ? workTasks.filter(t => t && !t.archived && !t.deleted && (!t.proyectoId && !t.projectId ? true : (t.proyectoId === projId || t.projectId === projId)))
+    : [];
+
+  const topLevelWorkTasks = rawProjWorkTasks.filter(t => !t.parentTaskId);
+  const effectiveWorkTasks = topLevelWorkTasks.length > 0 ? topLevelWorkTasks : rawProjWorkTasks;
+
+  if (effectiveWorkTasks.length > 0) {
+    const conteoPorColumna = {
+      backlog: 0,
+      desarrollo: 0,
+      staging: 0,
+      completado: 0
+    };
+    let horasEstimadasTotales = 0;
+    let horasRegistradasTotales = 0;
+
+    for (const t of effectiveWorkTasks) {
+      const col = mapWorkTaskStatusToColumna(t, t.listId ? listById.get(t.listId) : null);
+      conteoPorColumna[col] = (conteoPorColumna[col] || 0) + 1;
+      horasEstimadasTotales += resolveWorkHours(t, 'horasEstimadas', 'estimatedMinutes', 0);
+      horasRegistradasTotales += resolveWorkHours(t, 'horasRegistradas', 'trackedMinutes', 0);
+    }
+
+    const totalTasks = effectiveWorkTasks.length;
+    const completedTasks = conteoPorColumna.completado;
+    const progresoPorcentaje = Math.round((completedTasks / totalTasks) * 100);
+
+    return {
+      source: 'work_tasks',
+      workListsCount: projLists.length,
+      totalTasks,
+      completedTasks,
+      conteoPorColumna,
+      progresoPorcentaje,
+      horasEstimadasTotales: Number(horasEstimadasTotales.toFixed(2)),
+      horasRegistradasTotales: Number(horasRegistradasTotales.toFixed(2))
+    };
+  }
+
+  const legacyTasks = sprintTasksMap && projId && Array.isArray(sprintTasksMap[projId])
+    ? sprintTasksMap[projId]
+    : null;
+
+  if (legacyTasks && legacyTasks.length > 0) {
+    const conteoPorColumna = {
+      backlog: 0,
+      desarrollo: 0,
+      staging: 0,
+      completado: 0
+    };
+    let horasEstimadasTotales = 0;
+    let horasRegistradasTotales = 0;
+
+    for (const t of legacyTasks) {
+      const col = VALID_COLUMNAS.has(t?.columna) ? t.columna : 'backlog';
+      conteoPorColumna[col] += 1;
+      horasEstimadasTotales += Number(t?.horasEstimadas) || 0;
+      horasRegistradasTotales += Number(t?.horasRegistradas) || 0;
+    }
+
+    const totalTasks = legacyTasks.length;
+    const completedTasks = conteoPorColumna.completado;
+    const progresoPorcentaje = Math.round((completedTasks / totalTasks) * 100);
+
+    return {
+      source: 'app_state/sprint_tasks_by_project',
+      workListsCount: 0,
+      totalTasks,
+      completedTasks,
+      conteoPorColumna,
+      progresoPorcentaje,
+      horasEstimadasTotales: Number(horasEstimadasTotales.toFixed(2)),
+      horasRegistradasTotales: Number(horasRegistradasTotales.toFixed(2))
+    };
+  }
+
+  return {
+    source: 'ninguna',
+    workListsCount: projLists.length,
+    totalTasks: 0,
+    completedTasks: 0,
+    conteoPorColumna: { backlog: 0, desarrollo: 0, staging: 0, completado: 0 },
+    progresoPorcentaje: 0,
+    horasEstimadasTotales: 0,
+    horasRegistradasTotales: 0
+  };
+}
+
+function reconcilePhaseHours(fases, registroHoras) {
+  if (!Array.isArray(registroHoras) || registroHoras.length === 0) return fases;
+  return fases.map(t => {
+    if (t.horasRegistradas > 0 && t.columna !== 'backlog') return t;
+    const matched = registroHoras.filter(r => {
+      const f = (r.fase || '').toLowerCase();
+      const phaseNum = (t.id || '').replace('fase-', '');
+      return (
+        f.includes(t.id) ||
+        f.includes(`fase ${phaseNum}`) ||
+        f.includes(`fase-${phaseNum}`) ||
+        (t.id === 'fase-1' && (f.includes('fase 1') || f.includes('infraestructura'))) ||
+        (t.id === 'fase-2' && (f.includes('fase 2') || f.includes('identidad') || f.includes('arquitectura'))) ||
+        (t.id === 'fase-3' && (f.includes('fase 3') || f.includes('diseño') || f.includes('optimización'))) ||
+        (t.id === 'fase-4' && (f.includes('fase 4') || f.includes('landing') || f.includes('cotizador')))
+      );
+    });
+    if (matched.length > 0) {
+      const sum = matched.reduce((a, b) => a + (Number(b.horas) || 0), 0);
+      return {
+        ...t,
+        horasRegistradas: Math.max(t.horasRegistradas || 0, Number(sum.toFixed(2))),
+        columna: t.columna === 'backlog' ? 'completado' : t.columna
+      };
+    }
+    return t;
+  });
+}
+
+/**
+ * Construye el estado de desarrollo completo de un proyecto.
+ * Prioriza listas/tareas normalizadas (`work_lists` + `work_tasks`) si existen,
+ * manteniendo 100% compatibilidad y fallback con `app_state/sprint_tasks_by_project` y `PLAYBOOK_12_FASES`.
+ */
+export function buildProjectDevStatus(
+  proj,
+  { sprintTasksMap = null, prdMap = null, repoVaultMap = null, workLists = null, workTasks = null } = {}
+) {
+  const projId = proj.id;
+  const projectWorkLists = Array.isArray(workLists)
+    ? workLists.filter(l => l && !l.archived && (!l.proyectoId && !l.projectId ? true : (l.proyectoId === projId || l.projectId === projId)))
+    : [];
+  const listById = new Map(projectWorkLists.map(l => [l.id, l]));
+
+  const rawWorkTasks = Array.isArray(workTasks)
+    ? workTasks.filter(t => t && !t.archived && !t.deleted && (!t.proyectoId && !t.projectId ? true : (t.proyectoId === projId || t.projectId === projId)))
+    : [];
+  const topLevelWorkTasks = rawWorkTasks.filter(t => !t.parentTaskId);
+  const activeWorkTasks = topLevelWorkTasks.length > 0 ? topLevelWorkTasks : rawWorkTasks;
+
+  const projectSprintRaw = sprintTasksMap && Array.isArray(sprintTasksMap[projId])
+    ? sprintTasksMap[projId]
+    : null;
   const registroHoras = Array.isArray(proj?.seguimiento?.registroHoras) ? proj.seguimiento.registroHoras : [];
 
-  const savedById = new Map();
-  if (projectSprintRaw) {
-    for (const t of projectSprintRaw) {
-      if (t && t.id) savedById.set(t.id, t);
-    }
-  }
+  const usingWorkTasks = activeWorkTasks.length > 0;
+  let sprintBoardInicializado = usingWorkTasks || Boolean(projectSprintRaw && projectSprintRaw.length > 0);
+  let fuenteTareas = 'playbook_default';
+  let fases = [];
+  let tareasAdicionales = [];
 
-  let fases = PLAYBOOK_12_FASES.map(official => {
-    const saved = savedById.get(official.id);
-    return {
-      id: official.id,
-      titulo: official.titulo,
-      columna: saved?.columna || official.columna,
-      horasEstimadas: Number(saved?.horasEstimadas ?? official.horasEstimadas) || 0,
-      horasRegistradas: Number(saved?.horasRegistradas ?? official.horasRegistradas) || 0,
-      prioridad: saved?.prioridad || official.prioridad
-    };
-  });
+  if (usingWorkTasks) {
+    fuenteTareas = 'work_tasks';
+    const hasLegacySyncList = projectWorkLists.some(l => Boolean(l.isLegacyDevSync));
+    const hasLegacyPhaseTasks = activeWorkTasks.some(
+      t =>
+        (Number.isInteger(t.legacyPhaseIndex) && t.legacyPhaseIndex >= 1 && t.legacyPhaseIndex <= 12) ||
+        /^fase-(?:[1-9]|1[0-2])$/.test(String(t.legacyTaskId || t.id || ''))
+    );
 
-  // Auto-reconciliar con seguimiento.registroHoras exactamente como CentroDesarrolloPrdModule.jsx
-  if (registroHoras.length > 0) {
-    fases = fases.map(t => {
-      if (t.horasRegistradas > 0 && t.columna !== 'backlog') return t;
-      const matched = registroHoras.filter(r => {
-        const f = (r.fase || '').toLowerCase();
-        const phaseNum = (t.id || '').replace('fase-', '');
-        return (
-          f.includes(t.id) ||
-          f.includes(`fase ${phaseNum}`) ||
-          f.includes(`fase-${phaseNum}`) ||
-          (t.id === 'fase-1' && (f.includes('fase 1') || f.includes('infraestructura'))) ||
-          (t.id === 'fase-2' && (f.includes('fase 2') || f.includes('identidad') || f.includes('arquitectura'))) ||
-          (t.id === 'fase-3' && (f.includes('fase 3') || f.includes('diseño') || f.includes('optimización'))) ||
-          (t.id === 'fase-4' && (f.includes('fase 4') || f.includes('landing') || f.includes('cotizador')))
-        );
-      });
-      if (matched.length > 0) {
-        const sum = matched.reduce((a, b) => a + (Number(b.horas) || 0), 0);
-        return {
-          ...t,
-          horasRegistradas: Math.max(t.horasRegistradas || 0, Number(sum.toFixed(2))),
-          columna: t.columna === 'backlog' ? 'completado' : t.columna
-        };
+    if (hasLegacySyncList || hasLegacyPhaseTasks) {
+      const matchedTaskIds = new Set();
+      const byPhaseNum = new Map();
+      const byTaskId = new Map();
+      for (const t of activeWorkTasks) {
+        if (Number.isInteger(t.legacyPhaseIndex)) {
+          byPhaseNum.set(t.legacyPhaseIndex, t);
+        }
+        if (t.legacyTaskId) byTaskId.set(t.legacyTaskId, t);
+        if (t.id) byTaskId.set(t.id, t);
       }
-      return t;
-    });
-  }
 
-  // Tareas adicionales personalizadas (si existen en el tablero fuera de fase-1..fase-12)
-  const officialIds = new Set(PLAYBOOK_12_FASES.map(f => f.id));
-  const tareasAdicionales = projectSprintRaw
-    ? projectSprintRaw
-        .filter(t => t && t.id && !officialIds.has(t.id))
-        .map(t => ({
+      fases = PLAYBOOK_12_FASES.map((official, idx) => {
+        const phaseNum = idx + 1;
+        const saved = byPhaseNum.get(phaseNum) || byTaskId.get(official.id);
+        if (saved?.id) matchedTaskIds.add(saved.id);
+        const list = saved?.listId ? listById.get(saved.listId) : null;
+        return {
+          id: official.id,
+          workTaskId: saved?.id || null,
+          titulo: saved?.title || saved?.titulo || official.titulo,
+          columna: saved ? mapWorkTaskStatusToColumna(saved, list) : official.columna,
+          statusId: saved?.statusId || null,
+          statusCategory: saved?.statusCategory || null,
+          horasEstimadas: resolveWorkHours(saved, 'horasEstimadas', 'estimatedMinutes', official.horasEstimadas),
+          horasRegistradas: resolveWorkHours(saved, 'horasRegistradas', 'trackedMinutes', official.horasRegistradas),
+          prioridad: saved ? mapWorkPriority(saved) : official.prioridad
+        };
+      });
+
+      fases = reconcilePhaseHours(fases, registroHoras);
+
+      tareasAdicionales = activeWorkTasks
+        .filter(t => !matchedTaskIds.has(t.id))
+        .map(t => {
+          const list = t.listId ? listById.get(t.listId) : null;
+          return {
+            id: t.id,
+            titulo: t.title || t.titulo || t.id,
+            columna: mapWorkTaskStatusToColumna(t, list),
+            statusId: t.statusId || null,
+            statusCategory: t.statusCategory || null,
+            listId: t.listId || null,
+            listName: list?.name || null,
+            horasEstimadas: resolveWorkHours(t, 'horasEstimadas', 'estimatedMinutes', 0),
+            horasRegistradas: resolveWorkHours(t, 'horasRegistradas', 'trackedMinutes', 0),
+            prioridad: mapWorkPriority(t)
+          };
+        });
+    } else {
+      const sortedTasks = [...activeWorkTasks].sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+      fases = sortedTasks.map(t => {
+        const list = t.listId ? listById.get(t.listId) : null;
+        return {
           id: t.id,
-          titulo: t.titulo || t.id,
-          columna: t.columna || 'backlog',
-          horasEstimadas: Number(t.horasEstimadas) || 0,
-          horasRegistradas: Number(t.horasRegistradas) || 0,
-          prioridad: t.prioridad || 'media'
-        }))
-    : [];
+          titulo: t.title || t.titulo || t.id,
+          columna: mapWorkTaskStatusToColumna(t, list),
+          statusId: t.statusId || null,
+          statusCategory: t.statusCategory || null,
+          listId: t.listId || null,
+          listName: list?.name || null,
+          taskType: t.taskType || 'task',
+          dueDate: t.dueDate || null,
+          horasEstimadas: resolveWorkHours(t, 'horasEstimadas', 'estimatedMinutes', 0),
+          horasRegistradas: resolveWorkHours(t, 'horasRegistradas', 'trackedMinutes', 0),
+          prioridad: mapWorkPriority(t)
+        };
+      });
+    }
+  } else {
+    fuenteTareas = sprintBoardInicializado ? 'app_state/sprint_tasks_by_project' : 'playbook_default';
+    const savedById = new Map();
+    if (projectSprintRaw) {
+      for (const t of projectSprintRaw) {
+        if (t && t.id) savedById.set(t.id, t);
+      }
+    }
+
+    fases = PLAYBOOK_12_FASES.map(official => {
+      const saved = savedById.get(official.id);
+      return {
+        id: official.id,
+        titulo: official.titulo,
+        columna: saved?.columna || official.columna,
+        horasEstimadas: Number(saved?.horasEstimadas ?? official.horasEstimadas) || 0,
+        horasRegistradas: Number(saved?.horasRegistradas ?? official.horasRegistradas) || 0,
+        prioridad: saved?.prioridad || official.prioridad
+      };
+    });
+
+    // Auto-reconciliar con seguimiento.registroHoras exactamente como CentroDesarrolloPrdModule.jsx
+    fases = reconcilePhaseHours(fases, registroHoras);
+
+    // Tareas adicionales personalizadas (si existen en el tablero fuera de fase-1..fase-12)
+    const officialIds = new Set(PLAYBOOK_12_FASES.map(f => f.id));
+    tareasAdicionales = projectSprintRaw
+      ? projectSprintRaw
+          .filter(t => t && t.id && !officialIds.has(t.id))
+          .map(t => ({
+            id: t.id,
+            titulo: t.titulo || t.id,
+            columna: t.columna || 'backlog',
+            horasEstimadas: Number(t.horasEstimadas) || 0,
+            horasRegistradas: Number(t.horasRegistradas) || 0,
+            prioridad: t.prioridad || 'media'
+          }))
+      : [];
+  }
 
   const conteoPorColumna = {
     backlog: 0,
@@ -358,7 +642,9 @@ export function buildProjectDevStatus(proj, { sprintTasksMap = null, prdMap = nu
   const horasEstimadasTotales = Number(
     fases.reduce((acc, f) => acc + (Number(f.horasEstimadas) || 0), 0).toFixed(2)
   );
-  const progresoFasesPorcentaje = Math.round((conteoPorColumna.completado / fases.length) * 100);
+  const progresoFasesPorcentaje = fases.length > 0
+    ? Math.round((conteoPorColumna.completado / fases.length) * 100)
+    : 0;
 
   // PRD
   const prdInAppState = Boolean(prdMap && prdMap[proj.id] && typeof prdMap[proj.id] === 'object');
@@ -390,6 +676,21 @@ export function buildProjectDevStatus(proj, { sprintTasksMap = null, prdMap = nu
     googleStitchUrl: cleanVaultUrl(mapVault.googleStitchUrl || boveda.googleStitchUrl)
   };
 
+  const workListsResumen = projectWorkLists.map(l => {
+    const listTasks = activeWorkTasks.filter(t => t.listId === l.id);
+    const listDone = listTasks.filter(t => mapWorkTaskStatusToColumna(t, l) === 'completado').length;
+    return {
+      id: l.id,
+      name: l.name,
+      serviceCategory: l.serviceCategory || 'custom',
+      defaultView: l.defaultView || 'list',
+      clientVisible: Boolean(l.clientVisible),
+      isLegacyDevSync: Boolean(l.isLegacyDevSync),
+      totalTasks: listTasks.length,
+      completedTasks: listDone
+    };
+  });
+
   return {
     proyecto: {
       id: proj.id,
@@ -404,6 +705,8 @@ export function buildProjectDevStatus(proj, { sprintTasksMap = null, prdMap = nu
       progresoRegistrado: proj.seguimiento?.porcentajeAvance ?? progresoFasesPorcentaje
     },
     sprintBoardInicializado,
+    fuenteTareas,
+    ...(usingWorkTasks ? { workLists: workListsResumen } : {}),
     resumenFases: {
       totalFases: fases.length,
       conteoPorColumna,
