@@ -54,7 +54,8 @@ import {
   verifyMetaWebhookSignature,
   processMetaWebhookPayload,
   sendMetaWhatsAppMessage,
-  evaluate24hWindow
+  evaluate24hWindow,
+  buildWhatsAppAgentContext
 } from './services/whatsappMetaService.js';
 import { 
   getDriveStatus, 
@@ -70,7 +71,8 @@ import {
   saveAgencySettings,
   updateAgencyBankAccounts,
   rotateMcpAgentKey,
-  updateWhatsAppMetaSettings
+  getWhatsAppMetaSettingsAsync,
+  updateWhatsAppMetaSettingsAsync
 } from './services/agencySettingsStorage.js';
 import {
   getUsers,
@@ -1948,16 +1950,18 @@ app.post('/api/webhooks/meta-whatsapp', async (req, res) => {
 app.get('/api/whatsapp/meta/status', async (req, res) => {
   try {
     const status = getMetaWhatsAppConfigStatus();
+    const cloudSettings = await getWhatsAppMetaSettingsAsync({ bypassCache: true });
     const leads = await getCrmLeadsAsync();
     let activeWindowsCount = 0;
     let humanHandoffCount = 0;
     for (const l of leads) {
-      const win = evaluate24hWindow(l, { safetyMarginMinutes: status.settings.safetyMarginMinutes });
+      const win = evaluate24hWindow(l, { safetyMarginMinutes: cloudSettings.safetyMarginMinutes });
       if (win.isOpen) activeWindowsCount++;
       if (l.whatsappData?.handoffMode === 'human') humanHandoffCount++;
     }
     return res.json({
       ...status,
+      settings: cloudSettings,
       metrics: {
         activeWindowsCount,
         humanHandoffCount
@@ -1968,11 +1972,22 @@ app.get('/api/whatsapp/meta/status', async (req, res) => {
   }
 });
 
-app.patch('/api/whatsapp/meta/settings', (req, res) => {
+app.patch('/api/whatsapp/meta/settings', async (req, res) => {
   try {
-    const updated = updateWhatsAppMetaSettings(req.body || {});
+    const updated = await updateWhatsAppMetaSettingsAsync(req.body || {});
     broadcastPlatformEvent('WHATSAPP_META_SETTINGS_UPDATED', updated);
     return res.json({ ok: true, settings: updated });
+  } catch (err) {
+    return res.status(500).json({ error: safeError(err) });
+  }
+});
+
+app.get('/api/whatsapp/meta/agent-context', async (req, res) => {
+  try {
+    const ctx = await buildWhatsAppAgentContext({
+      leadIdOrPhone: req.query.leadId || req.query.phone || null
+    });
+    return res.json({ ok: true, ...ctx });
   } catch (err) {
     return res.status(500).json({ error: safeError(err) });
   }

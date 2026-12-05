@@ -21,7 +21,8 @@ import {
   evaluate24hWindow,
   sendMetaWhatsAppMessage,
   getMetaWhatsAppConfigStatus,
-  phonesMatch
+  phonesMatch,
+  buildWhatsAppAgentContext
 } from '../services/whatsappMetaService.js';
 import { 
   getPresupuestosAsync, 
@@ -117,7 +118,8 @@ const READ_ONLY_MCP_TOOLS = [
   'list_agency_playbooks',
   'get_agency_playbook',
   'get_whatsapp_inbox',
-  'get_whatsapp_thread'
+  'get_whatsapp_thread',
+  'get_whatsapp_agent_context'
 ];
 
 const ALL_MCP_TOOLS = [
@@ -275,6 +277,19 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
             },
           },
           required: ['empresa', 'contacto', 'telefono', 'conversationSummary', 'temperature', 'nextAction'],
+        },
+      },
+      {
+        name: 'get_whatsapp_agent_context',
+        description: 'OBLIGATORIO ANTES DE RESPONDER POR WHATSAPP: Devuelve el Master Prompt, el estado del interruptor global de IA, las reglas de escalado a humano y las Fuentes de Verdad oficiales (catálogo de precios, playbooks activos y FAQs) para responder sin alucinaciones.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            leadIdOrPhone: {
+              type: 'string',
+              description: 'Opcional: ID del lead o teléfono para incluir el resumen y estado de ventana 24h de ese cliente específico.',
+            },
+          },
         },
       },
       {
@@ -1304,6 +1319,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             etapa: newLead.etapa,
             proximaAccion: newLead.proximaAccion
           }, null, 2)
+        }]
+      };
+    }
+
+    if (name === 'get_whatsapp_agent_context') {
+      const ctx = await buildWhatsAppAgentContext({
+        leadIdOrPhone: args.leadIdOrPhone || null
+      });
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({ ok: true, ...ctx }, null, 2)
         }]
       };
     }

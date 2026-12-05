@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Search,
   Plus,
@@ -14,7 +14,10 @@ import {
   Smartphone,
   Send,
   Check,
-  ArrowLeft
+  ArrowLeft,
+  Sliders,
+  Sparkles,
+  BookOpen
 } from 'lucide-react';
 
 export default function WhatsAppWebCrmView({
@@ -29,6 +32,7 @@ export default function WhatsAppWebCrmView({
   metaWaStatus,
   isUpdatingMetaSettings,
   handleToggleStrict24hGuard,
+  handleSaveMetaWaSettings,
   computeClient24hWindow,
   handleToggleHandoff,
   metaWaMessageInput,
@@ -60,9 +64,31 @@ export default function WhatsAppWebCrmView({
   const [drawerTab, setDrawerTab] = useState('ficha'); // 'ficha' | 'notas'
   const [listFilter, setListFilter] = useState('meta'); // 'meta' | 'open24h' | 'human' | 'ALL'
   const [mobileScreen, setMobileScreen] = useState('list'); // 'list' | 'chat' (móvil tipo app WhatsApp)
+  const [isAiConfigOpen, setIsAiConfigOpen] = useState(false);
+  const [aiForm, setAiForm] = useState({
+    aiGlobalEnabled: true,
+    aiMasterPrompt: '',
+    aiEscalationRules: '',
+    useServiceCatalog: true,
+    usePlaybooks: true,
+    extraKnowledgeBase: ''
+  });
+
+  useEffect(() => {
+    const s = metaWaStatus?.settings || {};
+    setAiForm({
+      aiGlobalEnabled: s.aiGlobalEnabled !== false,
+      aiMasterPrompt: s.aiMasterPrompt || '',
+      aiEscalationRules: s.aiEscalationRules || '',
+      useServiceCatalog: s.useServiceCatalog !== false,
+      usePlaybooks: s.usePlaybooks !== false,
+      extraKnowledgeBase: s.extraKnowledgeBase || ''
+    });
+  }, [metaWaStatus?.settings, isAiConfigOpen]);
 
   const safetyMargin = metaWaStatus?.settings?.safetyMarginMinutes ?? 5;
   const isGuardOn = metaWaStatus?.settings?.strict24hWindowGuard ?? true;
+  const isAiGlobalOn = metaWaStatus?.settings?.aiGlobalEnabled !== false;
 
   const isMetaApiConversation = (lead) => {
     const wa = lead?.whatsappData || {};
@@ -155,6 +181,20 @@ export default function WhatsAppWebCrmView({
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
                 <span>{isGuardOn ? '24h ON' : '24h OFF'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsAiConfigOpen(true)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 transition-colors ${
+                  isAiGlobalOn
+                    ? 'bg-[#2a3942] text-[#e9edef] hover:bg-[#374248]'
+                    : 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                }`}
+                title="Configurar Master Prompt, Fuentes de Verdad e interruptor global de IA"
+              >
+                <Sliders className="w-3 h-3" />
+                <span>{isAiGlobalOn ? 'IA ON' : 'IA OFF'}</span>
               </button>
 
               {setIsNewChatModalOpen && (
@@ -367,14 +407,16 @@ export default function WhatsAppWebCrmView({
                     type="button"
                     onClick={() => handleToggleHandoff(currentLead)}
                     className={`px-2.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                      handoffMode === 'human'
+                      !isAiGlobalOn || handoffMode === 'human'
                         ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
                         : 'bg-[#2a3942] text-[#d1d7db] hover:bg-[#374248]'
                     }`}
                     title="Alternar entre asistencia IA (MCP) y Escalado a Humano"
                   >
                     <Users className="w-3.5 h-3.5" />
-                    <span className="hidden lg:inline">{handoffMode === 'human' ? 'Humano' : 'IA Activa'}</span>
+                    <span className="hidden lg:inline">
+                      {!isAiGlobalOn ? 'IA Pausada' : handoffMode === 'human' ? 'Humano' : 'IA Activa'}
+                    </span>
                   </button>
 
                   <a
@@ -742,6 +784,157 @@ export default function WhatsAppWebCrmView({
         )}
 
       </div>
+
+      {/* MODAL: CONFIGURACIÓN DEL AGENTE IA (MASTER PROMPT + FUENTES DE VERDAD MCP) */}
+      {isAiConfigOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#111b21] border border-[#2a3942] rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-[#e9edef]">
+            <div className="px-5 py-4 bg-[#202c33] border-b border-[#222e35] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[#0a332c] text-[#00a884] flex items-center justify-center">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-[#e9edef]">Configuración del Agente IA (WhatsApp MCP)</h3>
+                  <p className="text-[11px] text-[#8696a0]">
+                    Cualquier agente externo conectado por MCP leerá este Master Prompt y tus Fuentes de Verdad antes de responder.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAiConfigOpen(false)}
+                className="w-8 h-8 rounded-full hover:bg-[#2a3942] text-[#aebac1] flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5 space-y-4">
+              {/* Interruptor Global de IA */}
+              <div className="flex items-center justify-between gap-4 p-3.5 rounded-xl bg-[#202c33] border border-[#2a3942]">
+                <div>
+                  <div className="font-semibold text-xs text-[#e9edef]">Interruptor Global de IA en WhatsApp</div>
+                  <p className="text-[11px] text-[#8696a0] mt-0.5">
+                    Si lo apagas, ningún agente externo por MCP podrá enviar respuestas automáticas (bloqueo en servidor).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAiForm((prev) => ({ ...prev, aiGlobalEnabled: !prev.aiGlobalEnabled }))}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors shrink-0 ${
+                    aiForm.aiGlobalEnabled
+                      ? 'bg-[#00a884] text-[#111b21]'
+                      : 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                  }`}
+                >
+                  {aiForm.aiGlobalEnabled ? 'IA ACTIVA' : 'IA PAUSADA'}
+                </button>
+              </div>
+
+              {/* Master Prompt */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#e9edef] flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-[#00a884]" />
+                  <span>Master Prompt (Rol, Tono y Límites)</span>
+                </label>
+                <textarea
+                  rows={4}
+                  value={aiForm.aiMasterPrompt}
+                  onChange={(e) => setAiForm((prev) => ({ ...prev, aiMasterPrompt: e.target.value }))}
+                  placeholder="Ej: Eres el asistente oficial de Goglite. Responde breve y claro. Nunca inventes precios ni prometas entregas fuera del catálogo..."
+                  className="w-full bg-[#202c33] border border-[#2a3942] rounded-xl p-3 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884] leading-relaxed resize-y"
+                />
+              </div>
+
+              {/* Reglas de Escalado */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#e9edef] flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Reglas de Escalado a Humano</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={aiForm.aiEscalationRules}
+                  onChange={(e) => setAiForm((prev) => ({ ...prev, aiEscalationRules: e.target.value }))}
+                  placeholder="Ej: Escalar a humano si pide hablar con dirección, reclama un pago o solicita descuentos especiales..."
+                  className="w-full bg-[#202c33] border border-[#2a3942] rounded-xl p-3 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884] leading-relaxed resize-y"
+                />
+              </div>
+
+              {/* Fuentes de Verdad */}
+              <div className="space-y-2.5 p-3.5 rounded-xl bg-[#182229] border border-[#222e35]">
+                <div className="text-xs font-semibold text-[#e9edef] flex items-center gap-1.5">
+                  <BookOpen className="w-3.5 h-3.5 text-[#00a884]" />
+                  <span>Fuentes de Verdad (Ground Truth)</span>
+                </div>
+
+                <label className="flex items-center gap-2.5 text-xs text-[#d1d7db] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={aiForm.useServiceCatalog}
+                    onChange={(e) => setAiForm((prev) => ({ ...prev, useServiceCatalog: e.target.checked }))}
+                    className="rounded accent-[#00a884] w-4 h-4"
+                  />
+                  <span>Inyectar <strong>Catálogo Oficial de Servicios y Precios</strong> de la agencia</span>
+                </label>
+
+                <label className="flex items-center gap-2.5 text-xs text-[#d1d7db] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={aiForm.usePlaybooks}
+                    onChange={(e) => setAiForm((prev) => ({ ...prev, usePlaybooks: e.target.checked }))}
+                    className="rounded accent-[#00a884] w-4 h-4"
+                  />
+                  <span>Inyectar <strong>Playbooks Activos</strong> (guiones, procesos y reglas de la agencia)</span>
+                </label>
+
+                <div className="pt-1.5 space-y-1">
+                  <label className="text-[11px] text-[#8696a0] block">
+                    Base de Conocimiento Extra (FAQs, horarios de soporte, políticas o enlaces oficiales)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={aiForm.extraKnowledgeBase}
+                    onChange={(e) => setAiForm((prev) => ({ ...prev, extraKnowledgeBase: e.target.value }))}
+                    placeholder="Ej: Horario de atención humana: Lunes a Viernes 9am–6pm. Sitio oficial: https://goglite.com. Tiempo estándar de entrega web: 10 días hábiles."
+                    className="w-full bg-[#202c33] border border-[#2a3942] rounded-xl p-3 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884] leading-relaxed resize-y"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-[#202c33] border-t border-[#222e35] flex items-center justify-between gap-3">
+              <span className="text-[11px] font-mono text-[#8696a0]">
+                Tool MCP: <span className="text-[#00a884]">get_whatsapp_agent_context</span>
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsAiConfigOpen(false)}
+                  className="px-3.5 py-2 rounded-lg bg-[#2a3942] hover:bg-[#374248] text-xs text-[#e9edef] font-medium"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={isUpdatingMetaSettings}
+                  onClick={async () => {
+                    if (handleSaveMetaWaSettings) {
+                      await handleSaveMetaWaSettings(aiForm);
+                    }
+                    setIsAiConfigOpen(false);
+                  }}
+                  className="px-4 py-2 rounded-lg bg-[#00a884] hover:bg-[#06cf9c] disabled:opacity-50 text-[#111b21] text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{isUpdatingMetaSettings ? 'Guardando...' : 'Guardar configuración'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

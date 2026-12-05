@@ -104,6 +104,11 @@ test('sendMetaWhatsAppMessage bloquea envío sin ventana 24h activa cuando el ca
     telefono: '+503 7999-0001',
     text: 'Hola, seguimiento',
     sender: 'ai',
+    settingsOverride: {
+      aiGlobalEnabled: true,
+      strict24hWindowGuard: true,
+      safetyMarginMinutes: 5
+    },
     envOverrides: {
       META_WA_ACCESS_TOKEN: 'fake_token',
       META_WA_PHONE_NUMBER_ID: '123456789'
@@ -115,4 +120,27 @@ test('sendMetaWhatsAppMessage bloquea envío sin ventana 24h activa cuando el ca
   assert.equal(res.ok, false);
   assert.equal(res.blocked, true);
   assert.equal(res.code, 'WINDOW_24H_EXPIRED');
+});
+
+test('sendMetaWhatsAppMessage bloquea envíos de IA cuando el interruptor global aiGlobalEnabled está apagado', async () => {
+  const res = await sendMetaWhatsAppMessage({
+    telefono: '+503 7999-0001',
+    text: 'Respuesta automática',
+    sender: 'ai',
+    settingsOverride: {
+      aiGlobalEnabled: false,
+      strict24hWindowGuard: true,
+      safetyMarginMinutes: 5
+    },
+    envOverrides: {
+      META_WA_ACCESS_TOKEN: 'fake_token',
+      META_WA_PHONE_NUMBER_ID: '123456789'
+    },
+    fetchImpl: async () => {
+      throw new Error('No debería llamar a Meta API cuando la IA global está apagada');
+    }
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.blocked, true);
+  assert.equal(res.code, 'AI_GLOBAL_DISABLED');
 });

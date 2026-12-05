@@ -3,6 +3,8 @@ import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { db, ensureAuth } from '../../src/services/firebase.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -147,7 +149,15 @@ const defaultAgencySettings = {
     safetyMarginMinutes: 5,
     autoCreateLeads: true,
     escalationPhone: '+503 7756-9828',
-    escalationMessageTemplate: 'Para atención directa con dirección, puedes escribirnos también a nuestra línea principal.'
+    escalationMessageTemplate: 'Para atención directa con dirección, puedes escribirnos también a nuestra línea principal.',
+    aiGlobalEnabled: true,
+    aiMasterPrompt:
+      'Eres el asistente oficial de atención y soporte de Goglite Digital Hub por WhatsApp. Responde con claridad, amabilidad y mensajes breves orientados a ayudar al cliente. REGLAS ESTRICTAS: 1) Usa únicamente los precios, tiempos y servicios del Catálogo Oficial y los Playbooks activos como fuente de verdad. 2) Nunca inventes precios, descuentos no autorizados ni promesas de entrega fuera del alcance oficial. 3) Si no tienes la respuesta confirmada en tus fuentes de verdad, dilo con honestidad y escala el chat a atención humana.',
+    aiEscalationRules:
+      'Escalar inmediatamente a humano (set_whatsapp_handoff = "human") si el cliente: solicita hablar con dirección/humano, presenta una queja o reclamo urgente, pide descuentos especiales o cambios legales de contrato, o reporta un fallo crítico en producción.',
+    useServiceCatalog: true,
+    usePlaybooks: true,
+    extraKnowledgeBase: ''
   },
   cuentasBancarias: {
     elSalvador: {
@@ -393,7 +403,13 @@ export function saveAgencySettings(rawPatch = {}) {
             ...(typeof v.escalationPhone === 'string' ? { escalationPhone: v.escalationPhone.trim().slice(0, 40) } : {}),
             ...(typeof v.escalationMessageTemplate === 'string'
               ? { escalationMessageTemplate: v.escalationMessageTemplate.trim().slice(0, 500) }
-              : {})
+              : {}),
+            ...(typeof v.aiGlobalEnabled === 'boolean' ? { aiGlobalEnabled: v.aiGlobalEnabled } : {}),
+            ...(typeof v.aiMasterPrompt === 'string' ? { aiMasterPrompt: v.aiMasterPrompt.trim().slice(0, 6000) } : {}),
+            ...(typeof v.aiEscalationRules === 'string' ? { aiEscalationRules: v.aiEscalationRules.trim().slice(0, 3000) } : {}),
+            ...(typeof v.useServiceCatalog === 'boolean' ? { useServiceCatalog: v.useServiceCatalog } : {}),
+            ...(typeof v.usePlaybooks === 'boolean' ? { usePlaybooks: v.usePlaybooks } : {}),
+            ...(typeof v.extraKnowledgeBase === 'string' ? { extraKnowledgeBase: v.extraKnowledgeBase.trim().slice(0, 12000) } : {})
           };
         }
       } else if (k === 'adminEmails') {
@@ -482,6 +498,46 @@ export function updateWhatsAppMetaSettings(patch = {}) {
     ...defaultAgencySettings.whatsappMetaSettings,
     ...(updated.whatsappMetaSettings || {})
   };
+}
+
+let cachedCloudWaMetaSettings = null;
+let cachedCloudWaMetaTs = 0;
+
+export async function getWhatsAppMetaSettingsAsync({ bypassCache = false } = {}) {
+  const local = getWhatsAppMetaSettings();
+  if (!bypassCache && cachedCloudWaMetaSettings && Date.now() - cachedCloudWaMetaTs < 15000) {
+    return { ...defaultAgencySettings.whatsappMetaSettings, ...local, ...cachedCloudWaMetaSettings };
+  }
+  try {
+    await ensureAuth();
+    const snap = await getDoc(doc(db, 'app_state', 'whatsapp_meta_settings'));
+    if (snap.exists()) {
+      const cloudData = snap.data() || {};
+      cachedCloudWaMetaSettings = cloudData;
+      cachedCloudWaMetaTs = Date.now();
+      return { ...defaultAgencySettings.whatsappMetaSettings, ...local, ...cloudData };
+    }
+  } catch (err) {
+    console.warn('[AgencySettings] Fallback local para whatsappMetaSettings:', err.message);
+  }
+  return local;
+}
+
+export async function updateWhatsAppMetaSettingsAsync(patch = {}) {
+  const merged = updateWhatsAppMetaSettings(patch);
+  const payload = {
+    ...merged,
+    updatedAt: new Date().toISOString()
+  };
+  cachedCloudWaMetaSettings = payload;
+  cachedCloudWaMetaTs = Date.now();
+  try {
+    await ensureAuth();
+    await setDoc(doc(db, 'app_state', 'whatsapp_meta_settings'), payload, { merge: true });
+  } catch (err) {
+    console.warn('[AgencySettings] Error sincronizando whatsappMetaSettings en Firestore:', err.message);
+  }
+  return payload;
 }
 
 export function verifyMcpAgentKey(providedKey) {

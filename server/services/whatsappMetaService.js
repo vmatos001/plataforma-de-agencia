@@ -5,7 +5,8 @@ import {
   saveCrmLeadAsync,
   addWhatsAppMessageAsync
 } from './crmStorage.js';
-import { getWhatsAppMetaSettings } from './agencySettingsStorage.js';
+import { getWhatsAppMetaSettings, getWhatsAppMetaSettingsAsync, getAgencySettings } from './agencySettingsStorage.js';
+import { getPlaybooksAsync } from './playbooksStorage.js';
 
 const WINDOW_24H_MS = 24 * 60 * 60 * 1000;
 
@@ -438,7 +439,8 @@ export async function sendMetaWhatsAppMessage({
   forceBypassHandoff = false,
   now = new Date(),
   fetchImpl = globalThis.fetch,
-  envOverrides = null
+  envOverrides = null,
+  settingsOverride = null
 } = {}) {
   const cleanText = String(text || '').trim();
   if (!cleanText) {
@@ -467,7 +469,19 @@ export async function sendMetaWhatsAppMessage({
     };
   }
 
-  const settings = getWhatsAppMetaSettings();
+  const settings = settingsOverride || (await getWhatsAppMetaSettingsAsync());
+
+  // 0. Verificar interruptor global de IA cuando el emisor es un agente IA
+  if (sender === 'ai' && settings.aiGlobalEnabled === false) {
+    return {
+      ok: false,
+      blocked: true,
+      code: 'AI_GLOBAL_DISABLED',
+      leadId: lead?.id || null,
+      aiGlobalEnabled: false,
+      error: 'La IA global está pausada en la configuración de WhatsApp CRM. Actívala en ⚙️ IA para permitir respuestas automáticas.'
+    };
+  }
 
   // 1. Verificar modo Escalado a Humano para agentes IA
   const handoffMode = lead?.whatsappData?.handoffMode || 'ai';
@@ -582,5 +596,115 @@ export async function sendMetaWhatsAppMessage({
     leadId: lead?.id || null,
     window: windowStatus,
     lead: updatedLead
+  };
+}
+
+/**
+ * Construye el contexto oficial (Master Prompt + Reglas de Escalado + Fuentes de Verdad)
+ * para cualquier agente IA conectado por MCP (Antigravity, n8n, Claude, OpenAI, Gemini, etc.).
+ */
+export async function buildWhatsAppAgentContext({ leadIdOrPhone = null } = {}) {
+  const settings = await getWhatsAppMetaSettingsAsync();
+  const agency = getAgencySettings();
+
+  const officialCatalog = settings.useServiceCatalog
+    ? (agency.serviciosOficiales || []).map(s => ({
+        id: s.id,
+        nombre: s.nombre,
+        categoria: s.categoria,
+        precioUSD: s.precioUSD,
+        precioDOP: s.precioDOP,
+        tipoCobro: s.tipoCobro,
+        anticipoPorcentaje: s.anticipoPorcentaje,
+        descripcion: s.descripcion,
+        entregables: s.entregables || []
+      }))
+    : [];
+
+  let activePlaybooks = [];
+  if (settings.usePlaybooks) {
+    try {
+      const allPlaybooks = await getPlaybooksAsync();
+      activePlaybooks = (allPlaybooks || [])
+        .filter(p => p.activo !== false)
+        .map(p => ({
+          slug: p.slug,
+          titulo: p.titulo || p.nombre,
+          categoria: p.categoria || 'general',
+          resumen: p.resumen || (p.contenido ? String(p.contenido).slice(0, 600) : '')
+        }));
+    } catch {
+      activePlaybooks = [];
+    }
+  }
+
+  let leadContext = null;
+  if (leadIdOrPhone) {
+    let lead = await getCrmLeadByIdAsync(leadIdOrPhone);
+    if (!lead) {
+      const leads = await getCrmLeadsAsync();
+      lead = leads.find(l => phonesMatch(l.telefono || l.whatsappData?.telefono || '', leadIdOrPhone)) || null;
+    }
+    if (lead) {
+      const window24h = evaluate24hWindow(lead, { safetyMarginMinutes: settings.safetyMarginMinutes });
+      leadContext = {
+        leadId: lead.id,
+        empresa: lead.empresa,
+        contacto: lead.contacto,
+        etapa: lead.etapa,
+        temperatura: lead.whatsappData?.temperatura || lead.temperatura || 'tibio',
+        handoffMode: lead.whatsappData?.handoffMode || 'ai',
+        resumenEjecutivo: lead.whatsappData?.resumenEjecutivo || lead.resumenEjecutivo || '',
+        window24h
+      };
+    }
+  }
+
+  const sections = [
+    `# IDENTIDAD Y MASTER PROMPT (${agency.nombreAgencia || 'Goglite Digital Hub'})`,
+    settings.aiMasterPrompt || '',
+    '',
+    '# REGLAS DE ESCALADO A HUMANO',
+    settings.aiEscalationRules || 'Escalar a humano si hay duda o solicitud explícita.'
+  ];
+
+  if (officialCatalog.length > 0) {
+    sections.push(
+      '',
+      '# FUENTE DE VERDAD: CATÁLOGO OFICIAL DE SERVICIOS Y PRECIOS',
+      ...officialCatalog.map(
+        s => `- **${s.nombre}** (${s.categoria}): $${s.precioUSD} USD (${s.tipoCobro}, anticipo ${s.anticipoPorcentaje}%). ${s.descripcion}`
+      )
+    );
+  }
+
+  if (activePlaybooks.length > 0) {
+    sections.push(
+      '',
+      '# FUENTE DE VERDAD: PLAYBOOKS ACTIVOS DE LA AGENCIA',
+      ...activePlaybooks.map(p => `- **${p.titulo}** [${p.slug}]: ${p.resumen}`)
+    );
+  }
+
+  if (settings.extraKnowledgeBase) {
+    sections.push('', '# BASE DE CONOCIMIENTO EXTRA (FAQs / POLÍTICAS)', settings.extraKnowledgeBase);
+  }
+
+  return {
+    agencyName: agency.nombreAgencia || 'Goglite Digital Hub',
+    aiGlobalEnabled: settings.aiGlobalEnabled !== false,
+    strict24hWindowGuard: settings.strict24hWindowGuard !== false,
+    masterPrompt: settings.aiMasterPrompt || '',
+    escalationRules: settings.aiEscalationRules || '',
+    sourcesEnabled: {
+      serviceCatalog: Boolean(settings.useServiceCatalog),
+      playbooks: Boolean(settings.usePlaybooks),
+      extraKnowledgeBase: Boolean(settings.extraKnowledgeBase)
+    },
+    officialCatalog,
+    activePlaybooks,
+    extraKnowledgeBase: settings.extraKnowledgeBase || '',
+    leadContext,
+    compiledSystemInstruction: sections.join('\n')
   };
 }

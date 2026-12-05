@@ -675,6 +675,32 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
     fetchMetaWaStatus();
   }, []);
 
+  const handleSaveMetaWaSettings = async (patch) => {
+    setIsUpdatingMetaSettings(true);
+    setMetaWaStatus(prev => ({
+      ...prev,
+      settings: { ...prev.settings, ...patch }
+    }));
+    try {
+      const res = await fetch(getBackendEndpoint('/api/whatsapp/meta/settings'), {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.settings) {
+          setMetaWaStatus(prev => ({ ...prev, settings: data.settings }));
+        }
+        setWaNotice('✅ Configuración del Agente IA guardada en la nube');
+        setTimeout(() => setWaNotice(null), 3500);
+      }
+    } catch {} finally {
+      setIsUpdatingMetaSettings(false);
+    }
+  };
+
   const handleToggleStrict24hGuard = async () => {
     const nextVal = !(metaWaStatus.settings?.strict24hWindowGuard ?? true);
     setIsUpdatingMetaSettings(true);
@@ -2369,6 +2395,7 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
           metaWaStatus={metaWaStatus}
           isUpdatingMetaSettings={isUpdatingMetaSettings}
           handleToggleStrict24hGuard={handleToggleStrict24hGuard}
+          handleSaveMetaWaSettings={handleSaveMetaWaSettings}
           computeClient24hWindow={computeClient24hWindow}
           handleToggleHandoff={handleToggleHandoff}
           metaWaMessageInput={metaWaMessageInput}
