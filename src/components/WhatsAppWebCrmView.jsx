@@ -58,11 +58,21 @@ export default function WhatsAppWebCrmView({
 }) {
   const [showCrmDrawer, setShowCrmDrawer] = useState(!fullScreen);
   const [drawerTab, setDrawerTab] = useState('ficha'); // 'ficha' | 'notas'
-  const [listFilter, setListFilter] = useState('ALL'); // 'ALL' | 'open24h' | 'human' | 'caliente'
+  const [listFilter, setListFilter] = useState('meta'); // 'meta' | 'open24h' | 'human' | 'ALL'
   const [mobileScreen, setMobileScreen] = useState('list'); // 'list' | 'chat' (móvil tipo app WhatsApp)
 
   const safetyMargin = metaWaStatus?.settings?.safetyMarginMinutes ?? 5;
   const isGuardOn = metaWaStatus?.settings?.strict24hWindowGuard ?? true;
+
+  const isMetaApiConversation = (lead) => {
+    const wa = lead?.whatsappData || {};
+    if (lead?.fuente === 'WhatsApp Meta Cloud API') return true;
+    if (wa.metaWaId || wa.lastInboundMetaMsgId) return true;
+    if (Array.isArray(wa.mensajes) && wa.mensajes.some((m) => String(m?.origen || '').startsWith('meta_cloud_api'))) {
+      return true;
+    }
+    return false;
+  };
 
   const sidebarLeads = filteredLeads.filter((l) => {
     const wa = l.whatsappData || {};
@@ -71,19 +81,23 @@ export default function WhatsAppWebCrmView({
       const hay = `${l.contacto || ''} ${l.empresa || ''} ${wa.telefono || l.telefono || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
+    if (listFilter === 'meta') {
+      return isMetaApiConversation(l);
+    }
     if (listFilter === 'open24h') {
-      return computeClient24hWindow(l, safetyMargin).isOpen;
+      return isMetaApiConversation(l) && computeClient24hWindow(l, safetyMargin).isOpen;
     }
     if (listFilter === 'human') {
       return wa.handoffMode === 'human';
     }
-    if (listFilter === 'caliente') {
-      return (wa.temperatura || l.temperatura) === 'caliente';
-    }
     return true;
   });
 
-  const currentLead = leads.find((l) => l.id === selectedWaLeadId) || sidebarLeads[0] || filteredLeads[0] || null;
+  const currentLead =
+    sidebarLeads.find((l) => l.id === selectedWaLeadId) ||
+    (listFilter === 'ALL' ? leads.find((l) => l.id === selectedWaLeadId) : null) ||
+    sidebarLeads[0] ||
+    null;
   const waData = currentLead?.whatsappData || {};
   const cleanPhone = (waData.telefono || currentLead?.telefono || '').replace(/[^\d]/g, '');
   const win24 = currentLead ? computeClient24hWindow(currentLead, safetyMargin) : { isOpen: false, label: '' };
@@ -171,10 +185,10 @@ export default function WhatsAppWebCrmView({
 
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
               {[
-                { id: 'ALL', label: 'Todos' },
+                { id: 'meta', label: 'Meta API' },
                 { id: 'open24h', label: '24h Activa' },
                 { id: 'human', label: 'Escalados' },
-                { id: 'caliente', label: '🔥 Calientes' }
+                { id: 'ALL', label: 'Todos (CRM)' }
               ].map((pill) => (
                 <button
                   key={pill.id}
@@ -195,8 +209,17 @@ export default function WhatsAppWebCrmView({
           {/* Lista Scrolleable de Conversaciones */}
           <div className="flex-1 overflow-y-auto divide-y divide-[#222e35]/70">
             {sidebarLeads.length === 0 ? (
-              <div className="p-8 text-center text-xs text-[#8696a0]">
-                No hay chats que coincidan con este filtro.
+              <div className="p-8 text-center text-xs text-[#8696a0] space-y-2">
+                <p>
+                  {listFilter === 'meta'
+                    ? 'Aún no hay conversaciones recibidas por Meta Cloud API.'
+                    : 'No hay chats que coincidan con este filtro.'}
+                </p>
+                {listFilter === 'meta' && (
+                  <p className="text-[11px] text-[#667781]">
+                    Cuando un cliente escriba a tu número de Meta aparecerá aquí automáticamente, o cambia a <strong className="text-[#aebac1]">Todos (CRM)</strong> para ver tus contactos históricos.
+                  </p>
+                )}
               </div>
             ) : (
               sidebarLeads.map((leadItem) => {
