@@ -1874,9 +1874,27 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
                       {stage.label}
                     </h3>
                   </div>
-                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300 shrink-0">
-                    {stageLeads.length}
-                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(stage.id === 'ganado' || stage.id === 'perdido') && stageLeads.some(l => !l.archivado) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const toArchive = stageLeads.filter(l => !l.archivado);
+                          if (toArchive.length === 0) return;
+                          if (!confirm(`¿Quitar ${toArchive.length} ${toArchive.length === 1 ? 'tarjeta' : 'tarjetas'} de "${stage.label}" del tablero? (Se conservarán en Archivados sin borrarse)`)) return;
+                          const motivo = stage.id === 'ganado' ? 'entregado' : 'perdido';
+                          toArchive.forEach(l => handleToggleArchiveLead(l.id, true, motivo));
+                        }}
+                        className="p-1 rounded-md text-slate-500 hover:text-amber-300 hover:bg-amber-500/15 transition-colors"
+                        title={`Limpiar "${stage.label}": archivar todas las tarjetas de esta columna (sin borrar contactos)`}
+                      >
+                        <Archive className="w-3 h-3" />
+                      </button>
+                    )}
+                    <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                      {stageLeads.length}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Lista de tarjetas compactas (solo contacto; clic abre ficha 360°) */}
@@ -1891,6 +1909,7 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
                       const tempEmoji = temp === 'caliente' ? '🔥' : temp === 'frio' ? '❄️' : '🟡';
                       const primaryName = lead.contacto || lead.empresa || 'Sin nombre';
                       const secondaryName = lead.contacto && lead.empresa && lead.contacto !== lead.empresa ? lead.empresa : null;
+                      const isTerminalStage = stage.id === 'ganado' || stage.id === 'perdido';
 
                       return (
                         <div
@@ -1915,9 +1934,29 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
                             <span className="text-xs font-semibold text-slate-100 group-hover:text-white truncate">
                               {primaryName}
                             </span>
-                            <span className="text-[10px] shrink-0 opacity-85" title={`Temperatura: ${temp}`}>
-                              {tempEmoji}
-                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {(isTerminalStage || lead.archivado) && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleToggleArchiveLead(
+                                      lead.id,
+                                      !lead.archivado,
+                                      stage.id === 'ganado' ? 'entregado' : stage.id === 'perdido' ? 'perdido' : 'manual',
+                                      e
+                                    );
+                                  }}
+                                  className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-slate-400 hover:text-amber-300 hover:bg-amber-500/20 transition-all"
+                                  title={lead.archivado ? 'Reactivar en el Kanban' : 'Quitar del Kanban (Archivar sin borrar)'}
+                                >
+                                  {lead.archivado ? <ArchiveRestore className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
+                                </button>
+                              )}
+                              <span className="text-[10px] opacity-85" title={`Temperatura: ${temp}`}>
+                                {tempEmoji}
+                              </span>
+                            </div>
                           </div>
                           {secondaryName && (
                             <div className="text-[10.5px] text-slate-400 truncate mt-0.5">
