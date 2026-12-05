@@ -270,6 +270,7 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
   const [activeTab, setActiveTab] = useState(() => {
     return (typeof window !== 'undefined' && localStorage.getItem('goglite_crm_active_tab')) || 'kanban';
   });
+  const [contactosLayout, setContactosLayout] = useState('lista'); // 'lista' | 'tarjetas'
   
   // Guardar pestaña en preferencias visuales
   useEffect(() => {
@@ -1718,90 +1719,44 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
       {/* 2. FILTER & CONTROLS HEADER */}
       <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-4 rounded-xl bg-[#0e131f] border border-slate-800/80">
         
-        {/* Search & Country Filter */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative min-w-[240px]">
-            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+        {/* Search & Compact Filters */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-52 sm:w-60">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Buscar por empresa, contacto o dominio..."
+              placeholder="Buscar contacto o empresa..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-[#131926] border border-slate-800 rounded-lg pl-9 pr-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50"
+              className="w-full bg-[#131926] border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-orange-500/50"
             />
           </div>
 
-          <div className="flex items-center bg-[#131926] border border-slate-800 rounded-lg p-0.5 text-xs">
-            <button
-              onClick={() => setSelectedCountry('ALL')}
-              className={`px-2.5 py-1 rounded-md transition-colors ${selectedCountry === 'ALL' ? 'bg-orange-600 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
-            >
-              Todos
-            </button>
-            <button
-              onClick={() => setSelectedCountry('SV')}
-              className={`px-2.5 py-1 rounded-md transition-colors ${selectedCountry === 'SV' ? 'bg-orange-600 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
-            >
-              🇸🇻 El Salvador
-            </button>
-            <button
-              onClick={() => setSelectedCountry('DO')}
-              className={`px-2.5 py-1 rounded-md transition-colors ${selectedCountry === 'DO' ? 'bg-orange-600 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
-            >
-              🇩🇴 Rep. Dominicana
-            </button>
-          </div>
+          <select
+            value={selectedCountry}
+            onChange={(e) => setSelectedCountry(e.target.value)}
+            className="bg-[#131926] border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-orange-500/50 cursor-pointer"
+            title="Filtrar por país"
+          >
+            <option value="ALL">🌎 Todos los países</option>
+            <option value="SV">🇸🇻 El Salvador</option>
+            <option value="DO">🇩🇴 Rep. Dominicana</option>
+          </select>
 
-          {/* Selector de Estado Operativo: Activos vs Archivados */}
-          <div className="flex items-center bg-[#131926] border border-slate-800 rounded-lg p-0.5 text-xs">
-            <button
-              onClick={() => setArchiveFilter('activos')}
-              className={`px-3 py-1 rounded-md transition-all flex items-center gap-1.5 ${
-                archiveFilter === 'activos'
-                  ? 'bg-orange-600 text-white font-semibold shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title="Clientes y prospectos en seguimiento activo"
-            >
-              <Zap className="w-3.5 h-3.5" />
-              <span>Activos</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-white/20 text-white font-bold">
-                {activeLeadsCount}
-              </span>
-            </button>
-            <button
-              onClick={() => setArchiveFilter('archivados')}
-              className={`px-3 py-1 rounded-md transition-all flex items-center gap-1.5 ${
-                archiveFilter === 'archivados'
-                  ? 'bg-amber-600 text-white font-semibold shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-              title="Clientes finalizados/entregados o prospectos descartados"
-            >
-              <Archive className="w-3.5 h-3.5" />
-              <span>Archivados</span>
-              {archivedLeadsCount > 0 && (
-                <span className="text-[10px] px-1.5 py-0.2 rounded-full font-mono bg-amber-500/30 text-amber-200 font-bold">
-                  {archivedLeadsCount}
-                </span>
-              )}
-            </button>
-            <button
-              onClick={() => setArchiveFilter('todos')}
-              className={`px-2.5 py-1 rounded-md transition-all text-xs ${
-                archiveFilter === 'todos'
-                  ? 'bg-slate-700 text-white font-semibold'
-                  : 'text-slate-500 hover:text-slate-300'
-              }`}
-              title="Ver todo el universo de contactos (activos + archivados)"
-            >
-              Todos ({totalLeadsCount})
-            </button>
-          </div>
+          <select
+            value={archiveFilter}
+            onChange={(e) => setArchiveFilter(e.target.value)}
+            className="bg-[#131926] border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-orange-500/50 cursor-pointer"
+            title="Filtrar por estado"
+          >
+            <option value="activos">Activos ({activeLeadsCount})</option>
+            <option value="archivados">Archivados ({archivedLeadsCount})</option>
+            <option value="todos">Todos ({totalLeadsCount})</option>
+          </select>
         </div>
 
-        {/* View Switch & Action */}
-        <div className="flex flex-wrap items-center gap-2.5">
+        {/* 3 Vistas Claras + Acciones Compactas */}
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center bg-[#131926] border border-slate-800 rounded-lg p-0.5 text-xs">
             <button
               onClick={() => setActiveTab('kanban')}
@@ -1811,52 +1766,43 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
               <span>Kanban</span>
             </button>
             <button
-              onClick={() => setActiveTab('fichas_clientes')}
-              className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-colors ${activeTab === 'fichas_clientes' ? 'bg-orange-600/25 text-orange-400 border border-orange-500/40 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+              onClick={() => setActiveTab('contactos')}
+              className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-colors ${(activeTab === 'contactos' || activeTab === 'fichas_clientes' || activeTab === 'tabla') ? 'bg-slate-800 text-orange-400 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
             >
-              <Users className="w-3.5 h-3.5 text-orange-400" />
-              <span>Base de Datos & Fichas</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('tabla')}
-              className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-colors ${activeTab === 'tabla' ? 'bg-slate-800 text-orange-400 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>Lista</span>
+              <Users className="w-3.5 h-3.5" />
+              <span>Contactos</span>
             </button>
             <button
               onClick={() => setActiveTab('whatsapp_crm')}
               className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-colors ${activeTab === 'whatsapp_crm' ? 'bg-emerald-600/25 text-emerald-400 border border-emerald-500/40 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
             >
               <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
-              <span>WhatsApp CRM</span>
+              <span>WhatsApp</span>
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleOpenImportScrapperModal}
-              className="px-3 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30 font-semibold text-xs flex items-center gap-1.5 transition-all shrink-0"
-              title="Importar prospectos capturados en Fase 1 (Google Maps / SERP)"
-            >
-              <Download className="w-3.5 h-3.5 text-sky-400" />
-              <span>📥 Importar de Scrapper</span>
-              {scrapperAvailableCount > 0 && (
-                <span className="text-[10px] bg-sky-500/30 text-sky-200 px-1 rounded-full font-mono font-bold">
-                  {scrapperAvailableCount}
-                </span>
-              )}
-            </button>
+          <button
+            onClick={handleOpenImportScrapperModal}
+            className="px-2.5 py-1.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30 font-semibold text-xs flex items-center gap-1.5 transition-all shrink-0"
+            title="Importar prospectos del Prospector"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Importar</span>
+            {scrapperAvailableCount > 0 && (
+              <span className="text-[10px] bg-sky-500/30 text-sky-200 px-1 rounded-full font-mono font-bold">
+                {scrapperAvailableCount}
+              </span>
+            )}
+          </button>
 
-            <button
-              onClick={() => setCreateLeadModalOpen(true)}
-              className="px-3.5 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-semibold text-xs flex items-center gap-1.5 shadow-md shadow-orange-950 transition-all shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>+ Registrar Ficha Manual</span>
-            </button>
-          </div>
+          <button
+            onClick={() => setCreateLeadModalOpen(true)}
+            className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-semibold text-xs flex items-center gap-1 shadow-md shadow-orange-950 transition-all shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Nuevo</span>
+          </button>
         </div>
       </div>
 
@@ -1881,28 +1827,16 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
         </div>
       )}
 
-      {/* 3. MAIN CONTENT: KANBAN VERTICAL CON DRAG & DROP */}
+      {/* 3. KANBAN HORIZONTAL COMPACTO (6 FASES · TARJETAS MINIMALISTAS DE CONTACTO) */}
       {activeTab === 'kanban' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pb-8 select-none">
-          <div className="md:col-span-2 flex items-center justify-between text-xs text-slate-400 px-1">
-            <span className="flex items-center gap-1.5 font-medium">
-              <span>💡</span>
-              <span>Puedes arrastrar las tarjetas con el ratón de una fase a otra para mover el estado del cliente.</span>
-            </span>
-            <span className="font-mono text-[11px] text-slate-500">
-              6 Fases en Embudo Vertical
-            </span>
-          </div>
-
-          {PIPELINE_STAGES.map((stage, sIdx) => {
-            const stageLeads = filteredLeads.filter(l => {
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5 pb-8 select-none items-start">
+          {PIPELINE_STAGES.map((stage) => {
+            const stageLeads = filteredLeads.filter((l) => {
               if (stage.id === 'contactado') return l.etapa === 'contactado' || l.etapa === 'nuevo' || !l.etapa;
               if (stage.id === 'reunion') return l.etapa === 'reunion' || l.etapa === 'reunion_demo';
               if (stage.id === 'propuesta_enviada') return l.etapa === 'propuesta_enviada' || l.etapa === 'propuesta';
               return l.etapa === stage.id;
             });
-            const esProspeccion = ['nuevo', 'contactado', 'reunion', 'reunion_demo'].includes(stage.id);
-            const stageValue = stageLeads.reduce((acc, l) => acc + (Number(l.presupuestoMonto || l.valorEstimado) || 0), 0);
             const isDropTarget = dragOverStage === stage.id;
 
             return (
@@ -1926,262 +1860,73 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
                     handleStageChange(droppedId, stage.id);
                   }
                 }}
-                className={`rounded-2xl border transition-all duration-200 overflow-hidden ${stage.id === 'perdido' ? 'md:col-span-2' : ''} ${
+                className={`rounded-xl border transition-all duration-150 flex flex-col min-h-[420px] ${
                   isDropTarget
-                    ? 'bg-orange-500/10 border-orange-500 ring-2 ring-orange-500/40 shadow-xl'
-                    : 'bg-[#0b0f18] border-slate-800/80 hover:border-slate-700/80'
+                    ? 'bg-orange-500/10 border-orange-500 ring-1 ring-orange-500/40'
+                    : 'bg-[#0b0f18] border-slate-800/80'
                 }`}
               >
-                {/* Stage Header */}
-                <div className="p-4 bg-[#0f1422] border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-[11px] font-mono text-slate-500 font-bold">
-                      {sIdx + 1}.
-                    </span>
-                    <span className={`w-3 h-3 rounded-full ${stage.dot} shadow-sm`}></span>
-                    <h3 className="font-bold text-sm text-white tracking-tight">
+                {/* Header compacto de columna */}
+                <div className="px-3 py-2.5 bg-[#0f1422] border-b border-slate-800/80 rounded-t-xl flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${stage.dot}`} />
+                    <h3 className="font-semibold text-xs text-slate-100 truncate" title={stage.label}>
                       {stage.label}
                     </h3>
-                    <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 font-mono font-semibold border border-slate-700/60">
-                      {stageLeads.length} {stageLeads.length === 1 ? 'prospecto' : 'prospectos'}
-                    </span>
                   </div>
-
-                  <div className="flex items-center gap-3">
-                    <div className="text-right">
-                      {esProspeccion ? (
-                        <>
-                          <span className="text-[10px] uppercase font-mono text-slate-500 font-semibold block">Fase Comercial</span>
-                          <span className="text-xs font-mono font-medium text-slate-400">
-                            Prospección & Contacto
-                          </span>
-                        </>
-                      ) : stage.id === 'perdido' ? (
-                        <>
-                          <span className="text-[10px] uppercase font-mono text-slate-500 font-semibold block">Fase Comercial</span>
-                          <span className="text-xs font-mono font-medium text-rose-400/80">
-                            Sin Cierre / Pausado
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-[10px] uppercase font-mono text-slate-500 font-semibold block">Valor Cotizado</span>
-                          <span className="text-xs font-mono font-bold text-emerald-400">
-                            ${stageValue.toLocaleString()} USD
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
+                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300 shrink-0">
+                    {stageLeads.length}
+                  </span>
                 </div>
 
-                {/* Cards Container: Tarjetas ordenadas verticalmente con ancho completo y sin cortes */}
-                <div className="p-4">
+                {/* Lista de tarjetas compactas (solo contacto; clic abre ficha 360°) */}
+                <div className="p-2 space-y-1.5 flex-1">
                   {stageLeads.length === 0 ? (
-                    <div className={`py-8 border-2 border-dashed rounded-xl text-center text-xs flex items-center justify-center gap-2 transition-colors ${
-                      isDropTarget
-                        ? 'border-orange-500/60 text-orange-300 bg-orange-500/5'
-                        : 'border-slate-800/60 text-slate-500'
-                    }`}>
-                      <span>Sin prospectos en <strong>{stage.label}</strong>. Arrastra una tarjeta aquí para cambiar de fase.</span>
+                    <div className="py-6 text-center text-[11px] text-slate-600 border border-dashed border-slate-800/70 rounded-lg">
+                      Sin contactos
                     </div>
                   ) : (
-                    <div className="flex flex-col gap-3.5">
-                      {stageLeads.map(lead => {
-                        const isDragging = draggingLeadId === lead.id;
-                        const conPresupuesto = tienePresupuesto(lead);
+                    stageLeads.map((lead) => {
+                      const temp = lead.whatsappData?.temperatura || lead.temperatura || 'tibio';
+                      const tempEmoji = temp === 'caliente' ? '🔥' : temp === 'frio' ? '❄️' : '🟡';
+                      const primaryName = lead.contacto || lead.empresa || 'Sin nombre';
+                      const secondaryName = lead.contacto && lead.empresa && lead.contacto !== lead.empresa ? lead.empresa : null;
 
-                        return (
-                          <div
-                            key={lead.id}
-                            draggable={true}
-                            onDragStart={(e) => {
-                              e.dataTransfer.setData('text/plain', lead.id);
-                              e.dataTransfer.effectAllowed = 'move';
-                              setTimeout(() => setDraggingLeadId(lead.id), 0);
-                            }}
-                            onDragEnd={() => {
-                              setDraggingLeadId(null);
-                              setDragOverStage(null);
-                            }}
-                            className={`p-4 rounded-xl bg-[#101524] border transition-colors duration-150 shadow-md flex flex-col gap-3 cursor-grab active:cursor-grabbing hover:border-orange-500/50 hover:shadow-xl ${
-                              isDragging
-                                ? 'opacity-35 border-dashed border-orange-500'
-                                : 'border-slate-800'
-                            }`}
-                          >
-                            {/* 1. Header: Empresa y País */}
-                            <div className="flex items-start justify-between gap-2.5">
-                              <div className="flex-1 min-w-0">
-                                <h4 className="font-bold text-sm text-white leading-tight break-words">
-                                  {lead.empresa}
-                                </h4>
-                                <div className="flex items-center gap-1.5 text-xs text-slate-400 mt-1">
-                                  <User className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                                  <span className="font-medium text-slate-300">{lead.contacto}</span>
-                                  {lead.cargo && <span className="text-slate-500">· {lead.cargo}</span>}
-                                </div>
-                                {lead.dominio && (
-                                  <div className="text-[11px] font-mono text-slate-500 mt-0.5 truncate">
-                                    🌐 {lead.dominio}
-                                  </div>
-                                )}
-                              </div>
-                              <div className="shrink-0 flex items-center gap-1.5">
-                                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#090d16] border border-slate-800 text-xs font-medium text-slate-300">
-                                  <span>{lead.pais === 'SV' ? '🇸🇻' : '🇩🇴'}</span>
-                                  <span className="text-[11px]">{lead.pais === 'SV' ? 'El Salvador' : 'Rep. Dom.'}</span>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    handleToggleArchiveLead(lead.id, !lead.archivado, lead.etapa === 'ganado' ? 'entregado' : lead.etapa === 'perdido' ? 'perdido' : 'manual', e);
-                                  }}
-                                  title={lead.archivado ? "Desarchivar cliente (reactivar en pipeline activo)" : "Archivar cliente (ocultar del pipeline activo)"}
-                                  className={`p-1 rounded-lg border transition-colors ${
-                                    lead.archivado
-                                      ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/40'
-                                      : 'bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border-indigo-500/20 hover:border-indigo-500/40'
-                                  }`}
-                                >
-                                  {lead.archivado ? <ArchiveRestore className="w-3.5 h-3.5" /> : <Archive className="w-3.5 h-3.5" />}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleDeleteLead(lead.id, lead.empresa, e)}
-                                  title="Eliminar Lead"
-                                  className="p-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 hover:text-rose-300 border border-rose-500/20 hover:border-rose-500/40 transition-colors"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-
-                            {/* 2. Estado del Presupuesto (¡Sin precios ficticios en prospección!) */}
-                            {conPresupuesto ? (
-                              <div className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-950/30 border border-emerald-500/30 text-xs">
-                                <div className="flex items-center gap-1.5 text-emerald-300 font-semibold">
-                                  <DollarSign className="w-4 h-4 text-emerald-400 shrink-0" />
-                                  <span>Presupuesto Cotizado:</span>
-                                  <span className="font-mono font-bold text-white text-sm">
-                                    ${Number(lead.presupuestoMonto || lead.valorEstimado || 1500).toLocaleString()} USD
-                                  </span>
-                                </div>
-                                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-semibold border border-emerald-500/30">
-                                  {lead.etapa === 'ganado' ? 'Firmado' : 'Propuesta'}
-                                </span>
-                              </div>
-                            ) : (
-                              <div className="flex items-center justify-between p-2.5 rounded-lg bg-[#0a0e18] border border-slate-800/80 text-xs text-slate-400">
-                                <div className="flex items-center gap-1.5">
-                                  <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                                  <span>Sin presupuesto generado aún</span>
-                                </div>
-                                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700/60">
-                                  Prospección
-                                </span>
-                              </div>
-                            )}
-
-                            {/* 3. Botones de Contacto Directo & Bitácora (Bien espaciados y con textos claros) */}
-                            <div className="flex items-center gap-2 pt-0.5">
-                              {lead.telefono ? (
-                                <a
-                                  href={`https://wa.me/${lead.telefono.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`Hola ${lead.contacto}, un saludo desde Goglite.`)}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  title="Abrir WhatsApp"
-                                  className="flex-1 py-1.5 px-2.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors"
-                                >
-                                  <MessageSquare className="w-3.5 h-3.5" />
-                                  <span>WhatsApp</span>
-                                </a>
-                              ) : null}
-
-                              {lead.email ? (
-                                <a
-                                  href={`mailto:${lead.email}?subject=Contacto desde Goglite Agencia`}
-                                  title="Enviar Correo"
-                                  className="flex-1 py-1.5 px-2.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/20 flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors"
-                                >
-                                  <Mail className="w-3.5 h-3.5" />
-                                  <span>Correo</span>
-                                </a>
-                              ) : null}
-
-                              <button
-                                onClick={() => setActiveLeadModal(lead)}
-                                title="Bitácora e Interacciones"
-                                className="py-1.5 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700/60 flex items-center justify-center gap-1.5 text-xs font-medium transition-colors"
-                              >
-                                <MessageSquare className="w-3.5 h-3.5 text-orange-400" />
-                                <span>💬 {lead.interacciones?.length || 0}</span>
-                              </button>
-                            </div>
-
-                            {/* 4. Selector de Etapa integrado (Ancho 100% sin desbordes de ningún botón) */}
-                            <div className="flex items-center gap-2 pt-1 border-t border-slate-800/80">
-                              <span className="text-[11px] font-mono text-slate-400 shrink-0">Mover etapa:</span>
-                              <select
-                                value={lead.etapa}
-                                onChange={(e) => handleStageChange(lead.id, e.target.value)}
-                                className="flex-1 text-xs bg-[#090d16] border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-slate-200 focus:outline-none focus:border-orange-500 cursor-pointer"
-                              >
-                                {PIPELINE_STAGES.map(s => (
-                                  <option key={s.id} value={s.id}>{s.label}</option>
-                                ))}
-                              </select>
-                            </div>
-
-                            {/* 5. Acción Principal: Generar Presupuesto */}
-                            <div className="pt-1">
-                              <button
-                                onClick={() => onConvertToPresupuesto && onConvertToPresupuesto(lead)}
-                                className={`w-full py-2 px-3 rounded-lg font-semibold text-xs flex items-center justify-center gap-2 transition-all shadow-md ${
-                                  conPresupuesto
-                                    ? 'bg-slate-800 hover:bg-slate-700 text-orange-400 border border-orange-500/30'
-                                    : 'bg-orange-600 hover:bg-orange-500 text-white shadow-orange-950/40'
-                                }`}
-                              >
-                                <FileText className="w-4 h-4" />
-                                <span>{conPresupuesto ? 'Ver / Modificar Presupuesto →' : 'Generar Presupuesto →'}</span>
-                              </button>
-                            </div>
-
-                            {/* 6. Acceso Rápido de Archivado (Clientes Finalizados o Perdidos) */}
-                            {lead.archivado ? (
-                              <div className="flex items-center justify-between p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
-                                <div className="flex items-center gap-1.5 font-mono text-[11px] truncate">
-                                  <Archive className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                                  <span className="truncate">Archivado ({lead.motivoArchivado === 'entregado' ? 'Entregado' : lead.motivoArchivado === 'perdido' ? 'Perdido' : 'Histórico'})</span>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleToggleArchiveLead(lead.id, false, null, e)}
-                                  className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 font-semibold text-[10px] border border-amber-500/40 transition-colors shrink-0"
-                                >
-                                  Desarchivar
-                                </button>
-                              </div>
-                            ) : (lead.etapa === 'ganado' || lead.etapa === 'perdido') ? (
-                              <button
-                                type="button"
-                                onClick={(e) => handleToggleArchiveLead(lead.id, true, lead.etapa === 'ganado' ? 'entregado' : 'perdido', e)}
-                                className={`w-full py-1.5 px-2.5 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
-                                  lead.etapa === 'ganado'
-                                    ? 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
-                                    : 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border-rose-500/30'
-                                }`}
-                                title="Archivar para retirar del tablero activo y mantener el CRM limpio"
-                              >
-                                <Archive className="w-3.5 h-3.5" />
-                                <span>{lead.etapa === 'ganado' ? '📦 Archivar Cliente Entregado' : '📦 Archivar Lead Perdido'}</span>
-                              </button>
-                            ) : null}
+                      return (
+                        <div
+                          key={lead.id}
+                          draggable
+                          onDragStart={(e) => {
+                            setDraggingLeadId(lead.id);
+                            e.dataTransfer.setData('text/plain', lead.id);
+                            e.dataTransfer.effectAllowed = 'move';
+                          }}
+                          onDragEnd={() => {
+                            setDraggingLeadId(null);
+                            setDragOverStage(null);
+                          }}
+                          onClick={() => setActiveLeadModal(lead)}
+                          className={`px-2.5 py-2 rounded-lg bg-[#121826] hover:bg-[#172033] border border-slate-800/90 hover:border-orange-500/40 cursor-pointer transition-all group ${
+                            draggingLeadId === lead.id ? 'opacity-40 scale-95' : ''
+                          }`}
+                          title="Clic para abrir ficha completa · Arrastra para cambiar de fase"
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="text-xs font-semibold text-slate-100 group-hover:text-white truncate">
+                              {primaryName}
+                            </span>
+                            <span className="text-[10px] shrink-0 opacity-85" title={`Temperatura: ${temp}`}>
+                              {tempEmoji}
+                            </span>
                           </div>
-                        );
-                      })}
-                    </div>
+                          {secondaryName && (
+                            <div className="text-[10.5px] text-slate-400 truncate mt-0.5">
+                              {secondaryName}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               </div>
@@ -2190,8 +1935,32 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
         </div>
       )}
 
-      {/* 3.1 BASE DE DATOS DE CLIENTES & FICHAS TÉCNICAS 360° */}
-      {activeTab === 'fichas_clientes' && (
+      {/* 3.1 CONTACTOS UNIFICADOS (LISTA POR DEFECTO + SWITCH A TARJETAS 360°) */}
+      {(activeTab === 'contactos' || activeTab === 'fichas_clientes' || activeTab === 'tabla') && (
+        <div className="flex items-center justify-between gap-3 px-1">
+          <div className="text-xs text-slate-400">
+            Mostrando <span className="font-bold text-white">{filteredLeads.length}</span> contactos
+          </div>
+          <div className="flex items-center bg-[#131926] border border-slate-800 rounded-lg p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setContactosLayout('lista')}
+              className={`px-2.5 py-1 rounded-md transition-colors ${contactosLayout === 'lista' ? 'bg-slate-800 text-orange-400 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+            >
+              ☰ Lista
+            </button>
+            <button
+              type="button"
+              onClick={() => setContactosLayout('tarjetas')}
+              className={`px-2.5 py-1 rounded-md transition-colors ${contactosLayout === 'tarjetas' ? 'bg-slate-800 text-orange-400 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+            >
+              ▦ Tarjetas
+            </button>
+          </div>
+        </div>
+      )}
+
+      {(activeTab === 'contactos' || activeTab === 'fichas_clientes' || activeTab === 'tabla') && contactosLayout === 'tarjetas' && (
         <div className="space-y-5">
           {/* Header de la Base de Datos */}
           <div className="p-5 rounded-2xl bg-[#0c1017] border border-slate-800 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -2540,7 +2309,7 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
       )}
 
       {/* TABLA VIEW */}
-      {activeTab === 'tabla' && (
+      {(activeTab === 'contactos' || activeTab === 'fichas_clientes' || activeTab === 'tabla') && contactosLayout === 'lista' && (
         <div className="bg-[#0c1017] border border-slate-800/80 rounded-xl overflow-hidden shadow-sm">
           <table className="w-full text-left text-xs text-slate-300">
             <thead className="bg-[#101522] border-b border-slate-800 text-[11px] font-mono uppercase text-slate-400">
