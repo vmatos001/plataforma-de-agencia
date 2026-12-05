@@ -5,7 +5,12 @@ import {
   saveCrmLeadAsync,
   addWhatsAppMessageAsync
 } from './crmStorage.js';
-import { getWhatsAppMetaSettings, getWhatsAppMetaSettingsAsync, getAgencySettings } from './agencySettingsStorage.js';
+import {
+  getWhatsAppMetaSettings,
+  getWhatsAppMetaSettingsAsync,
+  updateWhatsAppMetaSettingsAsync,
+  getAgencySettings
+} from './agencySettingsStorage.js';
 import { getPlaybooksAsync } from './playbooksStorage.js';
 
 const WINDOW_24H_MS = 24 * 60 * 60 * 1000;
@@ -690,6 +695,23 @@ export async function buildWhatsAppAgentContext({ leadIdOrPhone = null } = {}) {
     sections.push('', '# BASE DE CONOCIMIENTO EXTRA (FAQs / POLÍTICAS)', settings.extraKnowledgeBase);
   }
 
+  const docs = Array.isArray(settings.knowledgeDocuments) ? settings.knowledgeDocuments : [];
+  if (docs.length > 0) {
+    sections.push(
+      '',
+      '# FUENTE DE VERDAD: DOCUMENTOS DE PERFIL DE EMPRESA CARGADOS',
+      ...docs.map(d => `## Documento: ${d.name}\n${d.content}`)
+    );
+  }
+
+  if (settings.websiteSourceContent) {
+    sections.push(
+      '',
+      `# FUENTE DE VERDAD: CONTENIDO DEL SITIO WEB OFICIAL (${settings.websiteSourceUrl || 'Web'})`,
+      settings.websiteSourceContent
+    );
+  }
+
   return {
     agencyName: agency.nombreAgencia || 'Goglite Digital Hub',
     aiGlobalEnabled: settings.aiGlobalEnabled !== false,
@@ -699,12 +721,108 @@ export async function buildWhatsAppAgentContext({ leadIdOrPhone = null } = {}) {
     sourcesEnabled: {
       serviceCatalog: Boolean(settings.useServiceCatalog),
       playbooks: Boolean(settings.usePlaybooks),
-      extraKnowledgeBase: Boolean(settings.extraKnowledgeBase)
+      extraKnowledgeBase: Boolean(settings.extraKnowledgeBase),
+      knowledgeDocumentsCount: docs.length,
+      websiteSynced: Boolean(settings.websiteSourceContent)
     },
     officialCatalog,
     activePlaybooks,
     extraKnowledgeBase: settings.extraKnowledgeBase || '',
+    knowledgeDocuments: docs.map(d => ({ id: d.id, name: d.name, chars: d.content.length, uploadedAt: d.uploadedAt })),
+    websiteSource: settings.websiteSourceUrl
+      ? {
+          url: settings.websiteSourceUrl,
+          syncedAt: settings.websiteSyncedAt || null,
+          chars: (settings.websiteSourceContent || '').length
+        }
+      : null,
     leadContext,
     compiledSystemInstruction: sections.join('\n')
   };
+}
+
+/**
+ * Extrae y guarda texto limpio del sitio web oficial como Fuente de Verdad para el Agente IA.
+ */
+export async function syncWebsiteKnowledge(rawUrl = '', { fetchImpl = globalThis.fetch } = {}) {
+  const input = String(rawUrl || '').trim();
+  if (!input) {
+    return { ok: false, error: 'Debes ingresar la URL del sitio web (ej. https://goglite.com).' };
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(input.startsWith('http://') || input.startsWith('https://') ? input : `https://${input}`);
+  } catch {
+    return { ok: false, error: 'URL inválida. Usa un formato como https://tuempresa.com' };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '0.0.0.0' ||
+    host.endsWith('.local') ||
+    /^10\./.test(host) ||
+    /^192\.168\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  ) {
+    return { ok: false, error: 'Solo se permiten URLs públicas de internet.' };
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetchImpl(parsed.toString(), {
+      method: 'GET',
+      signal: controller.signal,
+      headers: { 'User-Agent': 'GogliteAgentKnowledgeSync/1.0' }
+    });
+    if (!res.ok) {
+      return { ok: false, error: `El sitio respondió HTTP ${res.status}. Verifica que la URL sea pública.` };
+    }
+    const html = await res.text();
+    const cleaned = html
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+      .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+      .replace(/<\/(p|div|h1|h2|h3|h4|li|section|article|br)>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+      .slice(0, 20000);
+
+    if (cleaned.length < 40) {
+      return {
+        ok: false,
+        error: 'No se pudo extraer texto suficiente de esa URL (puede requerir renderizado JS). Puedes subir el perfil como documento .txt/.md.'
+      };
+    }
+
+    const syncedAt = new Date().toISOString();
+    const settings = await updateWhatsAppMetaSettingsAsync({
+      websiteSourceUrl: parsed.toString(),
+      websiteSourceContent: cleaned,
+      websiteSyncedAt: syncedAt
+    });
+
+    return {
+      ok: true,
+      url: parsed.toString(),
+      chars: cleaned.length,
+      syncedAt,
+      preview: cleaned.slice(0, 260),
+      settings
+    };
+  } catch (err) {
+    return { ok: false, error: `No se pudo leer el sitio web: ${err.message}` };
+  } finally {
+    clearTimeout(timeout);
+  }
 }

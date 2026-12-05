@@ -701,6 +701,24 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
     }
   };
 
+  const handleSyncWebsiteKnowledge = async (url) => {
+    try {
+      const res = await fetch(getBackendEndpoint('/api/whatsapp/meta/sync-website'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url })
+      });
+      const data = await res.json().catch(() => ({ ok: false, error: 'Respuesta inválida del servidor' }));
+      if (res.ok && data.ok && data.settings) {
+        setMetaWaStatus(prev => ({ ...prev, settings: data.settings }));
+      }
+      return data;
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  };
+
   const handleToggleStrict24hGuard = async () => {
     const nextVal = !(metaWaStatus.settings?.strict24hWindowGuard ?? true);
     setIsUpdatingMetaSettings(true);
@@ -2396,6 +2414,7 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
           isUpdatingMetaSettings={isUpdatingMetaSettings}
           handleToggleStrict24hGuard={handleToggleStrict24hGuard}
           handleSaveMetaWaSettings={handleSaveMetaWaSettings}
+          handleSyncWebsiteKnowledge={handleSyncWebsiteKnowledge}
           computeClient24hWindow={computeClient24hWindow}
           handleToggleHandoff={handleToggleHandoff}
           metaWaMessageInput={metaWaMessageInput}

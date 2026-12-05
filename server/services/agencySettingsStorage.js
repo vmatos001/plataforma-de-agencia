@@ -157,7 +157,11 @@ const defaultAgencySettings = {
       'Escalar inmediatamente a humano (set_whatsapp_handoff = "human") si el cliente: solicita hablar con dirección/humano, presenta una queja o reclamo urgente, pide descuentos especiales o cambios legales de contrato, o reporta un fallo crítico en producción.',
     useServiceCatalog: true,
     usePlaybooks: true,
-    extraKnowledgeBase: ''
+    extraKnowledgeBase: '',
+    websiteSourceUrl: '',
+    websiteSourceContent: '',
+    websiteSyncedAt: '',
+    knowledgeDocuments: []
   },
   cuentasBancarias: {
     elSalvador: {
@@ -409,7 +413,24 @@ export function saveAgencySettings(rawPatch = {}) {
             ...(typeof v.aiEscalationRules === 'string' ? { aiEscalationRules: v.aiEscalationRules.trim().slice(0, 3000) } : {}),
             ...(typeof v.useServiceCatalog === 'boolean' ? { useServiceCatalog: v.useServiceCatalog } : {}),
             ...(typeof v.usePlaybooks === 'boolean' ? { usePlaybooks: v.usePlaybooks } : {}),
-            ...(typeof v.extraKnowledgeBase === 'string' ? { extraKnowledgeBase: v.extraKnowledgeBase.trim().slice(0, 12000) } : {})
+            ...(typeof v.extraKnowledgeBase === 'string' ? { extraKnowledgeBase: v.extraKnowledgeBase.trim().slice(0, 12000) } : {}),
+            ...(typeof v.websiteSourceUrl === 'string' ? { websiteSourceUrl: v.websiteSourceUrl.trim().slice(0, 400) } : {}),
+            ...(typeof v.websiteSourceContent === 'string' ? { websiteSourceContent: v.websiteSourceContent.trim().slice(0, 25000) } : {}),
+            ...(typeof v.websiteSyncedAt === 'string' ? { websiteSyncedAt: v.websiteSyncedAt.trim().slice(0, 60) } : {}),
+            ...(Array.isArray(v.knowledgeDocuments)
+              ? {
+                  knowledgeDocuments: v.knowledgeDocuments
+                    .slice(0, 10)
+                    .filter(d => d && typeof d.name === 'string' && typeof d.content === 'string')
+                    .map(d => ({
+                      id: String(d.id || `doc-${Date.now()}`).slice(0, 80),
+                      name: String(d.name).trim().slice(0, 140),
+                      size: Number(d.size) || d.content.length,
+                      uploadedAt: String(d.uploadedAt || new Date().toISOString()).slice(0, 60),
+                      content: String(d.content).trim().slice(0, 25000)
+                    }))
+                }
+              : {})
           };
         }
       } else if (k === 'adminEmails') {

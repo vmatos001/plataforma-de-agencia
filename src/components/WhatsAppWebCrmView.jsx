@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Search,
   Plus,
@@ -17,8 +17,34 @@ import {
   ArrowLeft,
   Sliders,
   Sparkles,
-  BookOpen
+  BookOpen,
+  Upload,
+  Globe,
+  FileText,
+  Trash2,
+  RefreshCw
 } from 'lucide-react';
+
+function AutoGrowTextarea({ value, onChange, placeholder, className = '', minRows = 3 }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
+
+  return (
+    <textarea
+      ref={ref}
+      rows={minRows}
+      value={value}
+      onChange={onChange}
+      placeholder={placeholder}
+      className={`${className} overflow-hidden resize-none`}
+    />
+  );
+}
 
 export default function WhatsAppWebCrmView({
   leads = [],
@@ -33,6 +59,7 @@ export default function WhatsAppWebCrmView({
   isUpdatingMetaSettings,
   handleToggleStrict24hGuard,
   handleSaveMetaWaSettings,
+  handleSyncWebsiteKnowledge,
   computeClient24hWindow,
   handleToggleHandoff,
   metaWaMessageInput,
@@ -71,8 +98,15 @@ export default function WhatsAppWebCrmView({
     aiEscalationRules: '',
     useServiceCatalog: true,
     usePlaybooks: true,
-    extraKnowledgeBase: ''
+    extraKnowledgeBase: '',
+    websiteSourceUrl: '',
+    websiteSourceContent: '',
+    websiteSyncedAt: '',
+    knowledgeDocuments: []
   });
+  const [isSyncingWebsite, setIsSyncingWebsite] = useState(false);
+  const [websiteSyncFeedback, setWebsiteSyncFeedback] = useState(null);
+  const docFileInputRef = useRef(null);
 
   useEffect(() => {
     const s = metaWaStatus?.settings || {};
@@ -82,9 +116,63 @@ export default function WhatsAppWebCrmView({
       aiEscalationRules: s.aiEscalationRules || '',
       useServiceCatalog: s.useServiceCatalog !== false,
       usePlaybooks: s.usePlaybooks !== false,
-      extraKnowledgeBase: s.extraKnowledgeBase || ''
+      extraKnowledgeBase: s.extraKnowledgeBase || '',
+      websiteSourceUrl: s.websiteSourceUrl || '',
+      websiteSourceContent: s.websiteSourceContent || '',
+      websiteSyncedAt: s.websiteSyncedAt || '',
+      knowledgeDocuments: Array.isArray(s.knowledgeDocuments) ? s.knowledgeDocuments : []
     });
+    setWebsiteSyncFeedback(null);
   }, [metaWaStatus?.settings, isAiConfigOpen]);
+
+  const handleUploadKnowledgeFiles = async (e) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    const added = [];
+    for (const file of files) {
+      try {
+        const text = await file.text();
+        const cleanText = String(text || '').trim().slice(0, 25000);
+        if (!cleanText) continue;
+        added.push({
+          id: `doc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          name: file.name,
+          size: file.size || cleanText.length,
+          uploadedAt: new Date().toISOString(),
+          content: cleanText
+        });
+      } catch {}
+    }
+    if (added.length > 0) {
+      setAiForm((prev) => ({
+        ...prev,
+        knowledgeDocuments: [...(prev.knowledgeDocuments || []), ...added].slice(0, 10)
+      }));
+    }
+    e.target.value = '';
+  };
+
+  const handleTriggerWebsiteSync = async () => {
+    if (!aiForm.websiteSourceUrl.trim() || !handleSyncWebsiteKnowledge) return;
+    setIsSyncingWebsite(true);
+    setWebsiteSyncFeedback(null);
+    try {
+      const res = await handleSyncWebsiteKnowledge(aiForm.websiteSourceUrl.trim());
+      if (res?.ok) {
+        setAiForm((prev) => ({
+          ...prev,
+          websiteSourceUrl: res.url || prev.websiteSourceUrl,
+          websiteSourceContent: res.settings?.websiteSourceContent || prev.websiteSourceContent,
+          websiteSyncedAt: res.syncedAt || new Date().toISOString()
+        }));
+        setWebsiteSyncFeedback({ ok: true, text: `Sitio sincronizado (${(res.chars || 0).toLocaleString()} caracteres leídos).` });
+      } else {
+        setWebsiteSyncFeedback({ ok: false, text: res?.error || 'No se pudo sincronizar el sitio web.' });
+      }
+    } finally {
+      setIsSyncingWebsite(false);
+    }
+  };
 
   const safetyMargin = metaWaStatus?.settings?.safetyMarginMinutes ?? 5;
   const isGuardOn = metaWaStatus?.settings?.strict24hWindowGuard ?? true;
@@ -832,73 +920,174 @@ export default function WhatsAppWebCrmView({
                 </button>
               </div>
 
-              {/* Master Prompt */}
+              {/* Master Prompt (auto-expandible sin scroll interno) */}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-[#e9edef] flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-[#00a884]" />
                   <span>Master Prompt (Rol, Tono y Límites)</span>
                 </label>
-                <textarea
-                  rows={4}
+                <AutoGrowTextarea
+                  minRows={3}
                   value={aiForm.aiMasterPrompt}
                   onChange={(e) => setAiForm((prev) => ({ ...prev, aiMasterPrompt: e.target.value }))}
                   placeholder="Ej: Eres el asistente oficial de Goglite. Responde breve y claro. Nunca inventes precios ni prometas entregas fuera del catálogo..."
-                  className="w-full bg-[#202c33] border border-[#2a3942] rounded-xl p-3 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884] leading-relaxed resize-y"
+                  className="w-full bg-[#202c33] border border-[#2a3942] rounded-xl p-3 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884] leading-relaxed"
                 />
               </div>
 
-              {/* Reglas de Escalado */}
+              {/* Reglas de Escalado (auto-expandible sin scroll interno) */}
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-[#e9edef] flex items-center gap-1.5">
                   <Users className="w-3.5 h-3.5 text-amber-400" />
                   <span>Reglas de Escalado a Humano</span>
                 </label>
-                <textarea
-                  rows={2}
+                <AutoGrowTextarea
+                  minRows={2}
                   value={aiForm.aiEscalationRules}
                   onChange={(e) => setAiForm((prev) => ({ ...prev, aiEscalationRules: e.target.value }))}
                   placeholder="Ej: Escalar a humano si pide hablar con dirección, reclama un pago o solicita descuentos especiales..."
-                  className="w-full bg-[#202c33] border border-[#2a3942] rounded-xl p-3 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884] leading-relaxed resize-y"
+                  className="w-full bg-[#202c33] border border-[#2a3942] rounded-xl p-3 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884] leading-relaxed"
                 />
               </div>
 
               {/* Fuentes de Verdad */}
-              <div className="space-y-2.5 p-3.5 rounded-xl bg-[#182229] border border-[#222e35]">
+              <div className="space-y-3.5 p-4 rounded-xl bg-[#182229] border border-[#222e35]">
                 <div className="text-xs font-semibold text-[#e9edef] flex items-center gap-1.5">
                   <BookOpen className="w-3.5 h-3.5 text-[#00a884]" />
                   <span>Fuentes de Verdad (Ground Truth)</span>
                 </div>
 
-                <label className="flex items-center gap-2.5 text-xs text-[#d1d7db] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={aiForm.useServiceCatalog}
-                    onChange={(e) => setAiForm((prev) => ({ ...prev, useServiceCatalog: e.target.checked }))}
-                    className="rounded accent-[#00a884] w-4 h-4"
-                  />
-                  <span>Inyectar <strong>Catálogo Oficial de Servicios y Precios</strong> de la agencia</span>
-                </label>
+                {/* 1. Documentos de Perfil de Empresa */}
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-medium text-[#e9edef]">Documentos de Perfil de Empresa</div>
+                      <p className="text-[11px] text-[#8696a0]">
+                        Sube archivos <code className="text-[#00a884]">.txt, .md, .csv, .json</code> con la información completa de tu empresa, servicios y políticas.
+                      </p>
+                    </div>
+                    <input
+                      ref={docFileInputRef}
+                      type="file"
+                      multiple
+                      accept=".txt,.md,.csv,.json,.html"
+                      onChange={handleUploadKnowledgeFiles}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => docFileInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-lg bg-[#2a3942] hover:bg-[#374248] text-[#e9edef] text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors"
+                    >
+                      <Upload className="w-3.5 h-3.5 text-[#00a884]" />
+                      <span>Cargar documento</span>
+                    </button>
+                  </div>
 
-                <label className="flex items-center gap-2.5 text-xs text-[#d1d7db] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={aiForm.usePlaybooks}
-                    onChange={(e) => setAiForm((prev) => ({ ...prev, usePlaybooks: e.target.checked }))}
-                    className="rounded accent-[#00a884] w-4 h-4"
-                  />
-                  <span>Inyectar <strong>Playbooks Activos</strong> (guiones, procesos y reglas de la agencia)</span>
-                </label>
+                  {(aiForm.knowledgeDocuments || []).length > 0 && (
+                    <div className="space-y-1.5">
+                      {aiForm.knowledgeDocuments.map((docItem) => (
+                        <div
+                          key={docItem.id}
+                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#202c33] border border-[#2a3942] text-xs"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <FileText className="w-3.5 h-3.5 text-[#00a884] shrink-0" />
+                            <span className="text-[#e9edef] font-medium truncate">{docItem.name}</span>
+                            <span className="text-[10px] font-mono text-[#8696a0] shrink-0">
+                              {(docItem.content?.length || 0).toLocaleString()} chars
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAiForm((prev) => ({
+                                ...prev,
+                                knowledgeDocuments: prev.knowledgeDocuments.filter((d) => d.id !== docItem.id)
+                              }))
+                            }
+                            className="p-1 rounded text-[#8696a0] hover:text-rose-400 transition-colors shrink-0"
+                            title="Quitar documento"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
-                <div className="pt-1.5 space-y-1">
-                  <label className="text-[11px] text-[#8696a0] block">
-                    Base de Conocimiento Extra (FAQs, horarios de soporte, políticas o enlaces oficiales)
+                {/* 2. Conectar Sitio Web Oficial */}
+                <div className="space-y-2 pt-2 border-t border-[#222e35]">
+                  <div className="text-xs font-medium text-[#e9edef] flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-[#00a884]" />
+                    <span>Conectar Sitio Web Oficial</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="url"
+                      value={aiForm.websiteSourceUrl}
+                      onChange={(e) => setAiForm((prev) => ({ ...prev, websiteSourceUrl: e.target.value }))}
+                      placeholder="https://goglite.com"
+                      className="flex-1 bg-[#202c33] border border-[#2a3942] rounded-lg px-3 py-2 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884]"
+                    />
+                    <button
+                      type="button"
+                      disabled={isSyncingWebsite || !aiForm.websiteSourceUrl.trim()}
+                      onClick={handleTriggerWebsiteSync}
+                      className="px-3 py-2 rounded-lg bg-[#0a332c] hover:bg-[#0d4239] disabled:opacity-40 text-[#00a884] border border-[#00a884]/30 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isSyncingWebsite ? 'animate-spin' : ''}`} />
+                      <span>{isSyncingWebsite ? 'Leyendo...' : 'Sincronizar Web'}</span>
+                    </button>
+                  </div>
+                  {aiForm.websiteSourceContent && !websiteSyncFeedback && (
+                    <div className="text-[11px] text-[#00a884] font-mono">
+                      ✓ Sitio sincronizado ({aiForm.websiteSourceContent.length.toLocaleString()} caracteres en memoria)
+                    </div>
+                  )}
+                  {websiteSyncFeedback && (
+                    <div className={`text-[11px] ${websiteSyncFeedback.ok ? 'text-[#00a884]' : 'text-amber-300'}`}>
+                      {websiteSyncFeedback.ok ? '✓ ' : '⚠️ '}
+                      {websiteSyncFeedback.text}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Fuentes Internas de la Plataforma */}
+                <div className="space-y-2 pt-2 border-t border-[#222e35]">
+                  <label className="flex items-center gap-2.5 text-xs text-[#d1d7db] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={aiForm.useServiceCatalog}
+                      onChange={(e) => setAiForm((prev) => ({ ...prev, useServiceCatalog: e.target.checked }))}
+                      className="rounded accent-[#00a884] w-4 h-4"
+                    />
+                    <span>Inyectar <strong>Catálogo Oficial de Servicios y Precios</strong> de la agencia</span>
                   </label>
-                  <textarea
-                    rows={3}
+
+                  <label className="flex items-center gap-2.5 text-xs text-[#d1d7db] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={aiForm.usePlaybooks}
+                      onChange={(e) => setAiForm((prev) => ({ ...prev, usePlaybooks: e.target.checked }))}
+                      className="rounded accent-[#00a884] w-4 h-4"
+                    />
+                    <span>Inyectar <strong>Playbooks Activos</strong> (guiones, procesos y reglas de la agencia)</span>
+                  </label>
+                </div>
+
+                {/* 4. Base de Conocimiento Extra (auto-expandible sin scroll interno) */}
+                <div className="pt-2 border-t border-[#222e35] space-y-1">
+                  <label className="text-[11px] text-[#8696a0] block">
+                    Notas o FAQs adicionales (horarios de soporte, políticas o enlaces)
+                  </label>
+                  <AutoGrowTextarea
+                    minRows={2}
                     value={aiForm.extraKnowledgeBase}
                     onChange={(e) => setAiForm((prev) => ({ ...prev, extraKnowledgeBase: e.target.value }))}
-                    placeholder="Ej: Horario de atención humana: Lunes a Viernes 9am–6pm. Sitio oficial: https://goglite.com. Tiempo estándar de entrega web: 10 días hábiles."
-                    className="w-full bg-[#202c33] border border-[#2a3942] rounded-xl p-3 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884] leading-relaxed resize-y"
+                    placeholder="Ej: Horario de atención humana: Lunes a Viernes 9am–6pm. Tiempo estándar de entrega web: 10 días hábiles."
+                    className="w-full bg-[#202c33] border border-[#2a3942] rounded-xl p-3 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884] leading-relaxed"
                   />
                 </div>
               </div>
