@@ -274,15 +274,19 @@ export default function WhatsAppWebCrmView({
               <button
                 type="button"
                 onClick={() => setIsAiConfigOpen(true)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 transition-colors ${
+                className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
                   isAiGlobalOn
-                    ? 'bg-[#2a3942] text-[#e9edef] hover:bg-[#374248]'
+                    ? 'hover:bg-[#2a3942] text-[#aebac1] hover:text-[#00a884]'
                     : 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
                 }`}
-                title="Configurar Master Prompt, Fuentes de Verdad e interruptor global de IA"
+                title={isAiGlobalOn ? 'Configurar Agente IA (Master Prompt y Fuentes de Verdad)' : 'IA Global Pausada · Clic para configurar'}
               >
-                <Sliders className="w-3 h-3" />
-                <span>{isAiGlobalOn ? 'IA ON' : 'IA OFF'}</span>
+                <Sliders className="w-4 h-4" />
+                <span
+                  className={`w-2 h-2 rounded-full absolute top-1 right-1 ${
+                    isAiGlobalOn ? 'bg-[#00a884]' : 'bg-amber-400'
+                  }`}
+                />
               </button>
 
               {setIsNewChatModalOpen && (
@@ -477,45 +481,37 @@ export default function WhatsAppWebCrmView({
                   </button>
                 </div>
 
-                {/* Acciones limpias del header */}
+                {/* Acciones limpias y sin duplicados para ESTE chat */}
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <span
-                    className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium ${
-                      win24.isOpen
-                        ? 'bg-[#0a332c] text-[#00a884]'
-                        : 'bg-[#2a3942] text-[#8696a0]'
-                    }`}
-                    title="Estado de la ventana de gracia gratuita de 24h de Meta"
-                  >
-                    <Clock className="w-3 h-3" />
-                    <span>{win24.isOpen ? win24.label : '24h expirada'}</span>
-                  </span>
+                  {win24.isOpen && (
+                    <span
+                      className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-[#0a332c] text-[#00a884]"
+                      title="Tiempo restante de la ventana gratuita de 24h de Meta"
+                    >
+                      <Clock className="w-3 h-3" />
+                      <span>{win24.label}</span>
+                    </span>
+                  )}
 
                   <button
                     type="button"
                     onClick={() => handleToggleHandoff(currentLead)}
                     className={`px-2.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                      !isAiGlobalOn || handoffMode === 'human'
+                      handoffMode === 'human'
                         ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
                         : 'bg-[#2a3942] text-[#d1d7db] hover:bg-[#374248]'
                     }`}
-                    title="Alternar entre asistencia IA (MCP) y Escalado a Humano"
+                    title={
+                      handoffMode === 'human'
+                        ? 'Chat escalado a humano (clic para devolver a IA)'
+                        : 'Escalar este chat a atención humana (pausa la IA solo aquí)'
+                    }
                   >
                     <Users className="w-3.5 h-3.5" />
                     <span className="hidden lg:inline">
-                      {!isAiGlobalOn ? 'IA Pausada' : handoffMode === 'human' ? 'Humano' : 'IA Activa'}
+                      {handoffMode === 'human' ? 'En humano' : 'Escalar a humano'}
                     </span>
                   </button>
-
-                  <a
-                    href={cleanPhone ? `https://web.whatsapp.com/send?phone=${cleanPhone}` : 'https://web.whatsapp.com/'}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="w-8 h-8 rounded-full hover:bg-[#2a3942] text-[#aebac1] hover:text-[#00a884] flex items-center justify-center transition-colors"
-                    title="Abrir este contacto en WhatsApp Web (tu línea personal)"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                  </a>
 
                   <button
                     type="button"
