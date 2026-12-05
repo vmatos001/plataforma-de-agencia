@@ -10,7 +10,7 @@
  * Multiplataforma: Sincroniza PC, iPhone, Android y tabletas instantáneamente.
  */
 
-import { db, storage, ensureAuth } from './firebase';
+import { db, auth, storage, ensureAuth } from './firebase';
 import { 
   collection, 
   doc, 
@@ -20,7 +20,8 @@ import {
   deleteDoc, 
   onSnapshot, 
   query, 
-  where 
+  where,
+  writeBatch
 } from 'firebase/firestore';
 import { ref, uploadString, getDownloadURL } from 'firebase/storage';
 
@@ -1088,4 +1089,650 @@ export function subscribeCmsSiteCloud(siteSlug, onUpdate) {
   } catch (e) {
     return () => {};
   }
+}
+
+// ============================================================================
+// 9. CONFIGURACIÓN DE AGENCIA Y EQUIPO (/agency_config/*, /team_members/*)
+// ============================================================================
+
+/**
+ * Obtiene el branding público de la agencia (/agency_config/branding_public)
+ */
+export async function getPublicBrandingCloud() {
+  try {
+    const snap = await getDoc(doc(db, 'agency_config', 'branding_public'));
+    if (snap.exists()) {
+      return snap.data();
+    }
+  } catch (err) {
+    console.warn('[FirestoreSync] Error leyendo branding_public:', err);
+  }
+  return null;
+}
+
+/**
+ * Guarda o actualiza el branding público de la agencia (/agency_config/branding_public)
+ */
+export async function savePublicBrandingCloud(branding) {
+  if (!branding || typeof branding !== 'object') return null;
+  try {
+    await ensureAuth();
+    const payload = sanitizeForFirestore({
+      ...branding,
+      updatedAt: new Date().toISOString()
+    });
+    await setDoc(doc(db, 'agency_config', 'branding_public'), payload, { merge: true });
+    return payload;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error guardando branding_public:', err);
+    return null;
+  }
+}
+
+/**
+ * Obtiene la configuración del workspace de la agencia (/agency_config/workspace_settings)
+ */
+export async function getWorkspaceSettingsCloud() {
+  try {
+    await ensureAuth();
+    const snap = await getDoc(doc(db, 'agency_config', 'workspace_settings'));
+    if (snap.exists()) {
+      return snap.data();
+    }
+  } catch (err) {
+    console.warn('[FirestoreSync] Error leyendo workspace_settings:', err);
+  }
+  return null;
+}
+
+/**
+ * Guarda o actualiza la configuración del workspace de la agencia (/agency_config/workspace_settings)
+ */
+export async function saveWorkspaceSettingsCloud(settings) {
+  if (!settings || typeof settings !== 'object') return null;
+  try {
+    await ensureAuth();
+    const payload = sanitizeForFirestore({
+      ...settings,
+      updatedAt: new Date().toISOString()
+    });
+    await setDoc(doc(db, 'agency_config', 'workspace_settings'), payload, { merge: true });
+    return payload;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error guardando workspace_settings:', err);
+    return null;
+  }
+}
+
+/**
+ * Obtiene los miembros del equipo desde /team_members
+ */
+export async function getTeamMembersCloud() {
+  try {
+    await ensureAuth();
+    const snap = await getDocs(collection(db, 'team_members'));
+    const list = [];
+    snap.forEach(docSnap => {
+      if (docSnap.exists()) {
+        const data = docSnap.data() || {};
+        if (data.deleted === true) return;
+        list.push({ ...data, id: data.id || docSnap.id });
+      }
+    });
+    return list;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error obteniendo team_members:', err);
+    return [];
+  }
+}
+
+/**
+ * Suscripción en tiempo real a /team_members
+ */
+export function subscribeTeamMembersCloud(cb) {
+  if (typeof cb !== 'function') return () => {};
+  try {
+    return onSnapshot(collection(db, 'team_members'), (snap) => {
+      const list = [];
+      snap.forEach(docSnap => {
+        if (docSnap.exists()) {
+          const data = docSnap.data() || {};
+          if (data.deleted === true) return;
+          list.push({ ...data, id: data.id || docSnap.id });
+        }
+      });
+      cb(list);
+    }, (err) => {
+      console.warn('[FirestoreSync] Error en listener team_members:', err);
+    });
+  } catch (err) {
+    return () => {};
+  }
+}
+
+/**
+ * Crea o actualiza un miembro del equipo en /team_members/{id}
+ */
+export async function saveTeamMemberCloud(member) {
+  if (!member || !member.id) return null;
+  try {
+    await ensureAuth();
+    const docId = String(member.id).trim();
+    const payload = sanitizeForFirestore({
+      ...member,
+      id: docId,
+      updatedAt: new Date().toISOString()
+    });
+    await setDoc(doc(db, 'team_members', docId), payload, { merge: true });
+    return payload;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error guardando team_member:', member.id, err);
+    return null;
+  }
+}
+
+/**
+ * Elimina un miembro del equipo en /team_members/{id}
+ */
+export async function deleteTeamMemberCloud(id) {
+  if (!id) return false;
+  try {
+    await ensureAuth();
+    const docId = String(id).trim();
+    await deleteDoc(doc(db, 'team_members', docId));
+    return true;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error eliminando team_member:', id, err);
+    return false;
+  }
+}
+
+// ============================================================================
+// 10. MOTOR DE TRABAJO CLICKUP-GRADE (/work_lists, /work_tasks, /work_comments, /work_time_entries, /work_templates)
+// ============================================================================
+
+/**
+ * Obtiene listas de trabajo activas desde /work_lists (opcionalmente filtradas por proyectoId)
+ */
+export async function getWorkListsCloud(proyectoId = null) {
+  try {
+    await ensureAuth();
+    let q = collection(db, 'work_lists');
+    if (proyectoId) {
+      q = query(q, where('proyectoId', '==', String(proyectoId)));
+    }
+    const snap = await getDocs(q);
+    const list = [];
+    snap.forEach(docSnap => {
+      if (docSnap.exists()) {
+        const data = docSnap.data() || {};
+        if (data.archived === true) return;
+        list.push({ ...data, id: data.id || docSnap.id });
+      }
+    });
+    list.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+    return list;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error obteniendo work_lists:', err);
+    return [];
+  }
+}
+
+/**
+ * Suscripción en tiempo real a /work_lists
+ */
+export function subscribeWorkListsCloud(proyectoIdOrNull, cb) {
+  if (typeof cb !== 'function') return () => {};
+  try {
+    let q = collection(db, 'work_lists');
+    if (proyectoIdOrNull) {
+      q = query(q, where('proyectoId', '==', String(proyectoIdOrNull)));
+    }
+    return onSnapshot(q, (snap) => {
+      const list = [];
+      snap.forEach(docSnap => {
+        if (docSnap.exists()) {
+          const data = docSnap.data() || {};
+          if (data.archived === true) return;
+          list.push({ ...data, id: data.id || docSnap.id });
+        }
+      });
+      list.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+      cb(list);
+    }, (err) => {
+      console.warn('[FirestoreSync] Error en listener work_lists:', err);
+    });
+  } catch (err) {
+    return () => {};
+  }
+}
+
+/**
+ * Guarda o actualiza una lista de trabajo en /work_lists/{id}
+ */
+export async function saveWorkListCloud(list) {
+  if (!list || !list.id) return null;
+  try {
+    await ensureAuth();
+    const docId = String(list.id).trim();
+    const payload = sanitizeForFirestore({
+      archived: false,
+      ...list,
+      id: docId,
+      serviceCategory: list.serviceCategory || list.category || 'custom',
+      updatedAt: new Date().toISOString()
+    });
+    await setDoc(doc(db, 'work_lists', docId), payload, { merge: true });
+    return payload;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error guardando work_list:', list.id, err);
+    return null;
+  }
+}
+
+/**
+ * Archiva una lista de trabajo en /work_lists/{id}
+ */
+export async function archiveWorkListCloud(id) {
+  if (!id) return false;
+  try {
+    await ensureAuth();
+    const docId = String(id).trim();
+    await setDoc(doc(db, 'work_lists', docId), {
+      archived: true,
+      archivedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+    return true;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error archivando work_list:', id, err);
+    return false;
+  }
+}
+
+/**
+ * Obtiene tareas activas desde /work_tasks (opcionalmente filtradas por proyectoId)
+ */
+export async function getWorkTasksCloud(proyectoId = null) {
+  try {
+    await ensureAuth();
+    let q = collection(db, 'work_tasks');
+    if (proyectoId) {
+      q = query(q, where('proyectoId', '==', String(proyectoId)));
+    }
+    const snap = await getDocs(q);
+    const list = [];
+    snap.forEach(docSnap => {
+      if (docSnap.exists()) {
+        const data = docSnap.data() || {};
+        if (data.archived === true) return;
+        list.push({ ...data, id: data.id || docSnap.id });
+      }
+    });
+    list.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+    return list;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error obteniendo work_tasks:', err);
+    return [];
+  }
+}
+
+/**
+ * Suscripción en tiempo real a /work_tasks
+ */
+export function subscribeWorkTasksCloud(proyectoIdOrNull, cb) {
+  if (typeof cb !== 'function') return () => {};
+  try {
+    let q = collection(db, 'work_tasks');
+    if (proyectoIdOrNull) {
+      q = query(q, where('proyectoId', '==', String(proyectoIdOrNull)));
+    }
+    return onSnapshot(q, (snap) => {
+      const list = [];
+      snap.forEach(docSnap => {
+        if (docSnap.exists()) {
+          const data = docSnap.data() || {};
+          if (data.archived === true) return;
+          list.push({ ...data, id: data.id || docSnap.id });
+        }
+      });
+      list.sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0));
+      cb(list);
+    }, (err) => {
+      console.warn('[FirestoreSync] Error en listener work_tasks:', err);
+    });
+  } catch (err) {
+    return () => {};
+  }
+}
+
+/**
+ * Guarda o actualiza una tarea en /work_tasks/{id}
+ */
+export async function saveWorkTaskCloud(task) {
+  if (!task || !task.id) return null;
+  try {
+    await ensureAuth();
+    const docId = String(task.id).trim();
+    const payload = sanitizeForFirestore({
+      archived: false,
+      ...task,
+      id: docId,
+      updatedAt: new Date().toISOString()
+    });
+    await setDoc(doc(db, 'work_tasks', docId), payload, { merge: true });
+    return payload;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error guardando work_task:', task.id, err);
+    return null;
+  }
+}
+
+/**
+ * Guarda un lote de tareas en /work_tasks mediante writeBatch
+ */
+export async function saveWorkTasksBatchCloud(tasks = []) {
+  if (!Array.isArray(tasks) || tasks.length === 0) return [];
+  try {
+    await ensureAuth();
+    const now = new Date().toISOString();
+    const payloads = [];
+    const CHUNK_SIZE = 450;
+
+    for (let i = 0; i < tasks.length; i += CHUNK_SIZE) {
+      const chunk = tasks.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const task of chunk) {
+        if (!task || !task.id) continue;
+        const docId = String(task.id).trim();
+        const payload = sanitizeForFirestore({
+          archived: false,
+          ...task,
+          id: docId,
+          updatedAt: now
+        });
+        batch.set(doc(db, 'work_tasks', docId), payload, { merge: true });
+        payloads.push(payload);
+      }
+      await batch.commit();
+    }
+    return payloads;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error en batch de work_tasks:', err);
+    return [];
+  }
+}
+
+/**
+ * Archiva una tarea en /work_tasks/{id}
+ */
+export async function archiveWorkTaskCloud(id) {
+  if (!id) return false;
+  try {
+    await ensureAuth();
+    const docId = String(id).trim();
+    await setDoc(doc(db, 'work_tasks', docId), {
+      archived: true,
+      archivedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+    return true;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error archivando work_task:', id, err);
+    return false;
+  }
+}
+
+/**
+ * Suscripción en tiempo real a comentarios de una tarea en /work_comments
+ */
+export function subscribeWorkCommentsCloud(taskId, cb) {
+  if (!taskId || typeof cb !== 'function') return () => {};
+  try {
+    const q = query(collection(db, 'work_comments'), where('taskId', '==', String(taskId)));
+    return onSnapshot(q, (snap) => {
+      const list = [];
+      snap.forEach(docSnap => {
+        if (docSnap.exists()) {
+          const data = docSnap.data() || {};
+          list.push({ ...data, id: data.id || docSnap.id });
+        }
+      });
+      list.sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+      cb(list);
+    }, (err) => {
+      console.warn('[FirestoreSync] Error en listener work_comments:', err);
+    });
+  } catch (err) {
+    return () => {};
+  }
+}
+
+/**
+ * Crea un comentario en /work_comments/{id}
+ */
+export async function addWorkCommentCloud(comment) {
+  if (!comment || !comment.taskId) return null;
+  try {
+    await ensureAuth();
+    const docId = comment.id
+      ? String(comment.id).trim()
+      : `wcm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const now = new Date().toISOString();
+    const payload = sanitizeForFirestore({
+      isInternal: false,
+      ...comment,
+      id: docId,
+      taskId: String(comment.taskId),
+      createdAt: comment.createdAt || now,
+      updatedAt: now
+    });
+    await setDoc(doc(db, 'work_comments', docId), payload, { merge: true });
+    return payload;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error agregando work_comment:', err);
+    return null;
+  }
+}
+
+/**
+ * Actualiza un comentario existente en /work_comments/{id}
+ */
+export async function updateWorkCommentCloud(comment) {
+  if (!comment || !comment.id) return null;
+  try {
+    await ensureAuth();
+    const docId = String(comment.id).trim();
+    const payload = sanitizeForFirestore({
+      ...comment,
+      id: docId,
+      updatedAt: new Date().toISOString()
+    });
+    await setDoc(doc(db, 'work_comments', docId), payload, { merge: true });
+    return payload;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error actualizando work_comment:', comment.id, err);
+    return null;
+  }
+}
+
+/**
+ * Obtiene registros de tiempo desde /work_time_entries
+ */
+export async function getWorkTimeEntriesCloud(proyectoId = null) {
+  try {
+    await ensureAuth();
+    let q = collection(db, 'work_time_entries');
+    if (proyectoId) {
+      q = query(q, where('proyectoId', '==', String(proyectoId)));
+    }
+    const snap = await getDocs(q);
+    const list = [];
+    snap.forEach(docSnap => {
+      if (docSnap.exists()) {
+        const data = docSnap.data() || {};
+        list.push({ ...data, id: data.id || docSnap.id });
+      }
+    });
+    list.sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')));
+    return list;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error obteniendo work_time_entries:', err);
+    return [];
+  }
+}
+
+/**
+ * Suscripción en tiempo real a /work_time_entries
+ */
+export function subscribeWorkTimeEntriesCloud(cb) {
+  if (typeof cb !== 'function') return () => {};
+  try {
+    return onSnapshot(collection(db, 'work_time_entries'), (snap) => {
+      const list = [];
+      snap.forEach(docSnap => {
+        if (docSnap.exists()) {
+          const data = docSnap.data() || {};
+          list.push({ ...data, id: data.id || docSnap.id });
+        }
+      });
+      list.sort((a, b) => String(b.date || b.createdAt || '').localeCompare(String(a.date || a.createdAt || '')));
+      cb(list);
+    }, (err) => {
+      console.warn('[FirestoreSync] Error en listener work_time_entries:', err);
+    });
+  } catch (err) {
+    return () => {};
+  }
+}
+
+/**
+ * Agrega un registro de tiempo en /work_time_entries/{id}
+ */
+export async function addWorkTimeEntryCloud(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  try {
+    await ensureAuth();
+    const docId = entry.id
+      ? String(entry.id).trim()
+      : `wte-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const now = new Date().toISOString();
+    const authUid = auth?.currentUser?.uid || '';
+    const payload = sanitizeForFirestore({
+      ...entry,
+      id: docId,
+      userId: authUid || entry.userId || 'staff',
+      memberId: entry.memberId || entry.userId || authUid || 'staff',
+      date: entry.date || now.slice(0, 10),
+      createdAt: entry.createdAt || now,
+      updatedAt: now
+    });
+    await setDoc(doc(db, 'work_time_entries', docId), payload, { merge: true });
+    return payload;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error agregando work_time_entry:', err);
+    return null;
+  }
+}
+
+/**
+ * Obtiene plantillas de trabajo personalizadas desde /work_templates
+ */
+export async function getWorkTemplatesCloud() {
+  try {
+    await ensureAuth();
+    const snap = await getDocs(collection(db, 'work_templates'));
+    const list = [];
+    snap.forEach(docSnap => {
+      if (docSnap.exists()) {
+        const data = docSnap.data() || {};
+        if (data.deleted === true) return;
+        list.push({ ...data, id: data.id || docSnap.id });
+      }
+    });
+    return list;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error obteniendo work_templates:', err);
+    return [];
+  }
+}
+
+/**
+ * Suscripción en tiempo real a /work_templates
+ */
+export function subscribeWorkTemplatesCloud(cb) {
+  if (typeof cb !== 'function') return () => {};
+  try {
+    return onSnapshot(collection(db, 'work_templates'), (snap) => {
+      const list = [];
+      snap.forEach(docSnap => {
+        if (docSnap.exists()) {
+          const data = docSnap.data() || {};
+          if (data.deleted === true) return;
+          list.push({ ...data, id: data.id || docSnap.id });
+        }
+      });
+      cb(list);
+    }, (err) => {
+      console.warn('[FirestoreSync] Error en listener work_templates:', err);
+    });
+  } catch (err) {
+    return () => {};
+  }
+}
+
+/**
+ * Guarda o actualiza una plantilla en /work_templates/{id}
+ */
+export async function saveWorkTemplateCloud(tpl) {
+  if (!tpl || !tpl.id) return null;
+  try {
+    await ensureAuth();
+    const docId = String(tpl.id).trim();
+    const payload = sanitizeForFirestore({
+      ...tpl,
+      id: docId,
+      niche: tpl.niche || tpl.category || 'custom',
+      updatedAt: new Date().toISOString()
+    });
+    await setDoc(doc(db, 'work_templates', docId), payload, { merge: true });
+    return payload;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error guardando work_template:', tpl.id, err);
+    return null;
+  }
+}
+
+/**
+ * Elimina una plantilla de /work_templates/{id}
+ */
+export async function deleteWorkTemplateCloud(id) {
+  if (!id) return false;
+  try {
+    await ensureAuth();
+    const docId = String(id).trim();
+    await deleteDoc(doc(db, 'work_templates', docId));
+    return true;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error eliminando work_template:', id, err);
+    return false;
+  }
+}
+
+/**
+ * Obtiene el timer de sprint específico de un usuario (/app_state/sprint_timer_${userId})
+ */
+export async function getUserSprintTimerCloud(userId) {
+  if (!userId) return null;
+  const cleanUser = String(userId).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+  return getAppStateCloud(`sprint_timer_${cleanUser}`);
+}
+
+/**
+ * Guarda el timer de sprint específico de un usuario (/app_state/sprint_timer_${userId})
+ */
+export async function saveUserSprintTimerCloud(userId, timerData) {
+  if (!userId || timerData === undefined) return null;
+  const cleanUser = String(userId).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+  return saveAppStateCloud(`sprint_timer_${cleanUser}`, 'timer', timerData);
 }
