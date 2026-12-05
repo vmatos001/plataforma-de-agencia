@@ -2440,6 +2440,10 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
           setNuevaNotaInput={setNuevaNotaInput}
           handleAddQuickNote={handleAddQuickNote}
           setIsNewChatModalOpen={setIsNewChatModalOpen}
+          onOpenLeadModal={(lead) => setActiveLeadModal(syncCrmLeadsWithPresupuestos([lead])[0])}
+          onConvertToPresupuesto={onConvertToPresupuesto}
+          onOpenContrato={onOpenContrato}
+          handleToggleArchiveLead={handleToggleArchiveLead}
         />
       )}
 
