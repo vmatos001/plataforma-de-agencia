@@ -93,6 +93,7 @@ export default function WhatsAppWebCrmView({
   onConvertToPresupuesto,
   onOpenContrato,
   handleToggleArchiveLead,
+  handleTestWhatsAppAi,
   fullScreen = false
 }) {
   const [showCrmDrawer, setShowCrmDrawer] = useState(!fullScreen);
@@ -102,6 +103,15 @@ export default function WhatsAppWebCrmView({
   const [isAiConfigOpen, setIsAiConfigOpen] = useState(false);
   const [aiForm, setAiForm] = useState({
     aiGlobalEnabled: true,
+    aiAutoReplyEnabled: true,
+    aiModel: '',
+    monthlyMessageCapMode: 'free_1000',
+    monthlyMessageCapLimit: 1000,
+    aiScheduleEnabled: false,
+    aiScheduleTimezone: 'America/El_Salvador',
+    aiScheduleStartHour: 8,
+    aiScheduleEndHour: 20,
+    maxAiRepliesPerLeadPerHour: 12,
     aiMasterPrompt: '',
     aiEscalationRules: '',
     useServiceCatalog: true,
@@ -114,12 +124,24 @@ export default function WhatsAppWebCrmView({
   });
   const [isSyncingWebsite, setIsSyncingWebsite] = useState(false);
   const [websiteSyncFeedback, setWebsiteSyncFeedback] = useState(null);
+  const [aiTestPrompt, setAiTestPrompt] = useState('Hola, ¿qué servicios ofrecen y cuánto cuesta una landing page?');
+  const [isTestingAi, setIsTestingAi] = useState(false);
+  const [aiTestResult, setAiTestResult] = useState(null);
   const docFileInputRef = useRef(null);
 
   useEffect(() => {
     const s = metaWaStatus?.settings || {};
     setAiForm({
       aiGlobalEnabled: s.aiGlobalEnabled !== false,
+      aiAutoReplyEnabled: s.aiAutoReplyEnabled !== false,
+      aiModel: s.aiModel || '',
+      monthlyMessageCapMode: s.monthlyMessageCapMode === 'paid_custom' ? 'paid_custom' : 'free_1000',
+      monthlyMessageCapLimit: Number(s.monthlyMessageCapLimit) || 1000,
+      aiScheduleEnabled: Boolean(s.aiScheduleEnabled),
+      aiScheduleTimezone: s.aiScheduleTimezone || 'America/El_Salvador',
+      aiScheduleStartHour: Number.isFinite(Number(s.aiScheduleStartHour)) ? Number(s.aiScheduleStartHour) : 8,
+      aiScheduleEndHour: Number.isFinite(Number(s.aiScheduleEndHour)) ? Number(s.aiScheduleEndHour) : 20,
+      maxAiRepliesPerLeadPerHour: Number(s.maxAiRepliesPerLeadPerHour) || 12,
       aiMasterPrompt: s.aiMasterPrompt || '',
       aiEscalationRules: s.aiEscalationRules || '',
       useServiceCatalog: s.useServiceCatalog !== false,
@@ -131,6 +153,7 @@ export default function WhatsAppWebCrmView({
       knowledgeDocuments: Array.isArray(s.knowledgeDocuments) ? s.knowledgeDocuments : []
     });
     setWebsiteSyncFeedback(null);
+    setAiTestResult(null);
   }, [metaWaStatus?.settings, isAiConfigOpen]);
 
   const handleUploadKnowledgeFiles = async (e) => {
@@ -1010,7 +1033,7 @@ export default function WhatsAppWebCrmView({
                 <div>
                   <div className="font-semibold text-xs text-[#e9edef]">Interruptor Global de IA en WhatsApp</div>
                   <p className="text-[11px] text-[#8696a0] mt-0.5">
-                    Si lo apagas, ningún agente externo por MCP podrá enviar respuestas automáticas (bloqueo en servidor).
+                    Control maestro: si lo apagas, ni OpenRouter ni agentes MCP podrán enviar respuestas automáticas.
                   </p>
                 </div>
                 <button
@@ -1024,6 +1047,229 @@ export default function WhatsAppWebCrmView({
                 >
                   {aiForm.aiGlobalEnabled ? 'IA ACTIVA' : 'IA PAUSADA'}
                 </button>
+              </div>
+
+              {/* Motor OpenRouter, Tope Mensual Meta y Horario */}
+              <div className="space-y-3 p-4 rounded-xl bg-[#182229] border border-[#222e35]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-[#e9edef] flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#00a884]" />
+                    <span>Motor OpenRouter, Tope Meta y Horario</span>
+                  </div>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                      metaWaStatus?.openRouter?.configured
+                        ? 'bg-[#0a332c] text-[#00a884] border border-[#00a884]/30'
+                        : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                    }`}
+                  >
+                    {metaWaStatus?.openRouter?.configured ? 'OpenRouter Conectado' : 'Falta OPENROUTER_API_KEY'}
+                  </span>
+                </div>
+
+                {/* Auto-respuesta + Modelo */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#202c33] border border-[#2a3942] cursor-pointer">
+                    <div>
+                      <div className="text-xs font-medium text-[#e9edef]">Auto-respuesta en Webhook</div>
+                      <div className="text-[10px] text-[#8696a0]">Responde al instante al recibir mensaje</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={aiForm.aiAutoReplyEnabled}
+                      onChange={(e) => setAiForm((prev) => ({ ...prev, aiAutoReplyEnabled: e.target.checked }))}
+                      className="accent-[#00a884] w-4 h-4"
+                    />
+                  </label>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-[#aebac1]">Modelo IA (OpenRouter)</label>
+                    <select
+                      value={aiForm.aiModel}
+                      onChange={(e) => setAiForm((prev) => ({ ...prev, aiModel: e.target.value }))}
+                      className="w-full bg-[#202c33] border border-[#2a3942] rounded-lg px-2.5 py-2 text-xs text-[#e9edef] focus:outline-none focus:border-[#00a884]"
+                    >
+                      <option value="">Default del servidor ({metaWaStatus?.openRouter?.defaultModel || 'openrouter/free'})</option>
+                      <option value="openrouter/free">openrouter/free (Gratis — Solo pruebas)</option>
+                      <option value="google/gemini-2.5-flash-lite">google/gemini-2.5-flash-lite (Pago ultra económico)</option>
+                      <option value="openai/gpt-4o-mini">openai/gpt-4o-mini (Pago balanceado)</option>
+                      <option value="anthropic/claude-3.5-haiku">anthropic/claude-3.5-haiku (Pago premium rápido)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Tope Mensual de Meta */}
+                <div className="p-3 rounded-lg bg-[#202c33] border border-[#2a3942] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-medium text-[#e9edef]">Tope Mensual de Mensajes Meta</div>
+                    <span className="text-[11px] font-mono text-[#00a884]">
+                      {metaWaStatus?.monthlyCap?.used ?? 0} / {aiForm.monthlyMessageCapMode === 'free_1000' ? 1000 : aiForm.monthlyMessageCapLimit} este mes
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAiForm((prev) => ({ ...prev, monthlyMessageCapMode: 'free_1000', monthlyMessageCapLimit: 1000 }))}
+                      className={`px-3 py-2 rounded-lg text-left text-[11px] border transition-colors ${
+                        aiForm.monthlyMessageCapMode === 'free_1000'
+                          ? 'bg-[#0a332c] border-[#00a884] text-[#e9edef]'
+                          : 'bg-[#111b21] border-[#2a3942] text-[#8696a0]'
+                      }`}
+                    >
+                      <div className="font-bold">Menos de 1,000 / mes</div>
+                      <div className="text-[10px] opacity-80">Capa gratuita Meta ($0). Se frena al llegar a 1,000.</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAiForm((prev) => ({
+                          ...prev,
+                          monthlyMessageCapMode: 'paid_custom',
+                          monthlyMessageCapLimit: prev.monthlyMessageCapLimit <= 1000 ? 2500 : prev.monthlyMessageCapLimit
+                        }))
+                      }
+                      className={`px-3 py-2 rounded-lg text-left text-[11px] border transition-colors ${
+                        aiForm.monthlyMessageCapMode === 'paid_custom'
+                          ? 'bg-[#0a332c] border-[#00a884] text-[#e9edef]'
+                          : 'bg-[#111b21] border-[#2a3942] text-[#8696a0]'
+                      }`}
+                    >
+                      <div className="font-bold">Más de 1,000 / mes</div>
+                      <div className="text-[10px] opacity-80">Define tu propio tope mensual con presupuesto controlado.</div>
+                    </button>
+                  </div>
+                  {aiForm.monthlyMessageCapMode === 'paid_custom' && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <label className="text-[11px] text-[#aebac1]">Tope personalizado (mensajes/mes):</label>
+                      <input
+                        type="number"
+                        min={100}
+                        max={100000}
+                        step={100}
+                        value={aiForm.monthlyMessageCapLimit}
+                        onChange={(e) => setAiForm((prev) => ({ ...prev, monthlyMessageCapLimit: Number(e.target.value) || 1000 }))}
+                        className="w-28 bg-[#111b21] border border-[#2a3942] rounded-lg px-2.5 py-1 text-xs text-[#e9edef] font-mono focus:outline-none focus:border-[#00a884]"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Horario y Anti-Spam */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="p-3 rounded-lg bg-[#202c33] border border-[#2a3942] space-y-2">
+                    <label className="flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="text-xs font-medium text-[#e9edef]">Limitar por horario laboral</span>
+                      <input
+                        type="checkbox"
+                        checked={aiForm.aiScheduleEnabled}
+                        onChange={(e) => setAiForm((prev) => ({ ...prev, aiScheduleEnabled: e.target.checked }))}
+                        className="accent-[#00a884] w-4 h-4"
+                      />
+                    </label>
+                    {aiForm.aiScheduleEnabled ? (
+                      <div className="flex items-center gap-2 text-[11px]">
+                        <input
+                          type="number"
+                          min={0}
+                          max={23}
+                          value={aiForm.aiScheduleStartHour}
+                          onChange={(e) => setAiForm((prev) => ({ ...prev, aiScheduleStartHour: Number(e.target.value) }))}
+                          className="w-14 bg-[#111b21] border border-[#2a3942] rounded px-2 py-1 text-xs text-[#e9edef]"
+                        />
+                        <span className="text-[#8696a0]">h a</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={23}
+                          value={aiForm.aiScheduleEndHour}
+                          onChange={(e) => setAiForm((prev) => ({ ...prev, aiScheduleEndHour: Number(e.target.value) }))}
+                          className="w-14 bg-[#111b21] border border-[#2a3942] rounded px-2 py-1 text-xs text-[#e9edef]"
+                        />
+                        <span className="text-[#8696a0]">h</span>
+                        <select
+                          value={aiForm.aiScheduleTimezone}
+                          onChange={(e) => setAiForm((prev) => ({ ...prev, aiScheduleTimezone: e.target.value }))}
+                          className="flex-1 bg-[#111b21] border border-[#2a3942] rounded px-1.5 py-1 text-[11px] text-[#e9edef]"
+                        >
+                          <option value="America/El_Salvador">El Salvador (UTC-6)</option>
+                          <option value="America/Santo_Domingo">Rep. Dom. (UTC-4)</option>
+                          <option value="America/New_York">Miami / NY</option>
+                        </select>
+                      </div>
+                    ) : (
+                      <div className="text-[10px] text-[#00a884]">Activo 24 horas / 7 días</div>
+                    )}
+                  </div>
+
+                  <div className="p-3 rounded-lg bg-[#202c33] border border-[#2a3942] space-y-1.5">
+                    <label className="text-xs font-medium text-[#e9edef] block">Protección Anti-Spam (por contacto)</label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={aiForm.maxAiRepliesPerLeadPerHour}
+                        onChange={(e) => setAiForm((prev) => ({ ...prev, maxAiRepliesPerLeadPerHour: Number(e.target.value) || 12 }))}
+                        className="w-20 bg-[#111b21] border border-[#2a3942] rounded px-2.5 py-1 text-xs text-[#e9edef] font-mono"
+                      />
+                      <span className="text-[11px] text-[#8696a0]">respuestas IA máx./hora</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Probar Respuesta IA sin gastar mensajes de Meta */}
+                {handleTestWhatsAppAi && (
+                  <div className="p-3 rounded-lg bg-[#111b21] border border-[#2a3942] space-y-2">
+                    <div className="text-xs font-semibold text-[#e9edef]">Probar Respuesta IA (Simulador sin envío a WhatsApp)</div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={aiTestPrompt}
+                        onChange={(e) => setAiTestPrompt(e.target.value)}
+                        placeholder="Escribe un mensaje como si fueras un cliente..."
+                        className="flex-1 bg-[#202c33] border border-[#2a3942] rounded-lg px-3 py-1.5 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884]"
+                      />
+                      <button
+                        type="button"
+                        disabled={isTestingAi || !aiTestPrompt.trim()}
+                        onClick={async () => {
+                          setIsTestingAi(true);
+                          setAiTestResult(null);
+                          try {
+                            const res = await handleTestWhatsAppAi(aiTestPrompt.trim(), selectedWaLead?.id || null);
+                            setAiTestResult(res);
+                          } finally {
+                            setIsTestingAi(false);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[#00a884] hover:bg-[#06cf9c] disabled:opacity-40 text-[#111b21] text-xs font-bold shrink-0"
+                      >
+                        {isTestingAi ? 'Probando...' : 'Probar IA'}
+                      </button>
+                    </div>
+                    {aiTestResult && (
+                      <div
+                        className={`p-2.5 rounded-lg text-xs border whitespace-pre-wrap ${
+                          aiTestResult.ok
+                            ? 'bg-[#0a332c]/60 border-[#00a884]/40 text-[#e9edef]'
+                            : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                        }`}
+                      >
+                        {aiTestResult.ok ? (
+                          <>
+                            <div className="text-[10px] font-mono text-[#00a884] mb-1">
+                              ✓ Modelo: {aiTestResult.modelUsed} · Costo: ${Number(aiTestResult.cost || 0).toFixed(5)} USD
+                              {aiTestResult.shouldEscalate ? ' · ⚠️ Escalado a Humano' : ''}
+                            </div>
+                            <div>{aiTestResult.replyText}</div>
+                          </>
+                        ) : (
+                          <div>Error: {aiTestResult.error}</div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Master Prompt (auto-expandible sin scroll interno) */}

@@ -151,6 +151,17 @@ const defaultAgencySettings = {
     escalationPhone: '+503 7756-9828',
     escalationMessageTemplate: 'Para atención directa con dirección, puedes escribirnos también a nuestra línea principal.',
     aiGlobalEnabled: true,
+    aiAutoReplyEnabled: true,
+    aiModel: '',
+    monthlyMessageCapMode: 'free_1000', // 'free_1000' | 'paid_custom'
+    monthlyMessageCapLimit: 1000,
+    monthlyOutboundMonth: '',
+    monthlyOutboundCount: 0,
+    aiScheduleEnabled: false,
+    aiScheduleTimezone: 'America/El_Salvador',
+    aiScheduleStartHour: 8,
+    aiScheduleEndHour: 20,
+    maxAiRepliesPerLeadPerHour: 12,
     aiMasterPrompt:
       'Eres el asistente oficial de atención y soporte de Goglite Digital Hub por WhatsApp. Responde con claridad, amabilidad y mensajes breves orientados a ayudar al cliente. REGLAS ESTRICTAS: 1) Usa únicamente los precios, tiempos y servicios del Catálogo Oficial y los Playbooks activos como fuente de verdad. 2) Nunca inventes precios, descuentos no autorizados ni promesas de entrega fuera del alcance oficial. 3) Si no tienes la respuesta confirmada en tus fuentes de verdad, dilo con honestidad y escala el chat a atención humana.',
     aiEscalationRules:
@@ -409,6 +420,31 @@ export function saveAgencySettings(rawPatch = {}) {
               ? { escalationMessageTemplate: v.escalationMessageTemplate.trim().slice(0, 500) }
               : {}),
             ...(typeof v.aiGlobalEnabled === 'boolean' ? { aiGlobalEnabled: v.aiGlobalEnabled } : {}),
+            ...(typeof v.aiAutoReplyEnabled === 'boolean' ? { aiAutoReplyEnabled: v.aiAutoReplyEnabled } : {}),
+            ...(typeof v.aiModel === 'string' ? { aiModel: v.aiModel.trim().slice(0, 120) } : {}),
+            ...(v.monthlyMessageCapMode === 'free_1000' || v.monthlyMessageCapMode === 'paid_custom'
+              ? { monthlyMessageCapMode: v.monthlyMessageCapMode }
+              : {}),
+            ...(Number.isFinite(Number(v.monthlyMessageCapLimit))
+              ? { monthlyMessageCapLimit: Math.max(10, Math.min(100000, Math.round(Number(v.monthlyMessageCapLimit)))) }
+              : {}),
+            ...(typeof v.monthlyOutboundMonth === 'string' ? { monthlyOutboundMonth: v.monthlyOutboundMonth.trim().slice(0, 7) } : {}),
+            ...(Number.isFinite(Number(v.monthlyOutboundCount))
+              ? { monthlyOutboundCount: Math.max(0, Math.round(Number(v.monthlyOutboundCount))) }
+              : {}),
+            ...(typeof v.aiScheduleEnabled === 'boolean' ? { aiScheduleEnabled: v.aiScheduleEnabled } : {}),
+            ...(typeof v.aiScheduleTimezone === 'string' && v.aiScheduleTimezone.trim()
+              ? { aiScheduleTimezone: v.aiScheduleTimezone.trim().slice(0, 60) }
+              : {}),
+            ...(Number.isFinite(Number(v.aiScheduleStartHour))
+              ? { aiScheduleStartHour: Math.max(0, Math.min(23, Math.round(Number(v.aiScheduleStartHour)))) }
+              : {}),
+            ...(Number.isFinite(Number(v.aiScheduleEndHour))
+              ? { aiScheduleEndHour: Math.max(0, Math.min(23, Math.round(Number(v.aiScheduleEndHour)))) }
+              : {}),
+            ...(Number.isFinite(Number(v.maxAiRepliesPerLeadPerHour))
+              ? { maxAiRepliesPerLeadPerHour: Math.max(1, Math.min(60, Math.round(Number(v.maxAiRepliesPerLeadPerHour)))) }
+              : {}),
             ...(typeof v.aiMasterPrompt === 'string' ? { aiMasterPrompt: v.aiMasterPrompt.trim().slice(0, 6000) } : {}),
             ...(typeof v.aiEscalationRules === 'string' ? { aiEscalationRules: v.aiEscalationRules.trim().slice(0, 3000) } : {}),
             ...(typeof v.useServiceCatalog === 'boolean' ? { useServiceCatalog: v.useServiceCatalog } : {}),

@@ -58,6 +58,13 @@ import {
   buildWhatsAppAgentContext,
   syncWebsiteKnowledge
 } from './services/whatsappMetaService.js';
+import {
+  handleInboundAutoReply,
+  generateWhatsAppAiReply,
+  getOpenRouterStatus,
+  getEffectiveMonthlyCap,
+  isWithinAiSchedule
+} from './services/whatsappAiResponderService.js';
 import { 
   getDriveStatus, 
   createClientVault, 
@@ -1941,7 +1948,29 @@ app.post('/api/webhooks/meta-whatsapp', async (req, res) => {
         broadcastPlatformEvent('WHATSAPP_INBOUND_MESSAGE', evt);
       }
     });
-    return res.status(200).json({ received: true, ...result });
+
+    const autoReplies = [];
+    if (Array.isArray(result.events) && result.events.length > 0) {
+      for (const evt of result.events) {
+        try {
+          const replyOutcome = await handleInboundAutoReply(evt);
+          autoReplies.push({ leadId: evt.leadId, ...replyOutcome });
+          if (replyOutcome.sent) {
+            broadcastPlatformEvent('WHATSAPP_OUTBOUND_MESSAGE', {
+              leadId: evt.leadId,
+              to: evt.telefono,
+              messageId: replyOutcome.messageId,
+              sender: 'ai'
+            });
+          }
+        } catch (aiErr) {
+          console.error('[Meta WhatsApp Webhook] Error en auto-respuesta IA:', aiErr.message);
+          autoReplies.push({ leadId: evt.leadId, attempted: true, sent: false, error: aiErr.message });
+        }
+      }
+    }
+
+    return res.status(200).json({ received: true, ...result, autoReplies });
   } catch (err) {
     console.error('[Meta WhatsApp Webhook] Error procesando payload:', err);
     return res.status(500).json({ error: safeError(err) });
@@ -1963,6 +1992,9 @@ app.get('/api/whatsapp/meta/status', async (req, res) => {
     return res.json({
       ...status,
       settings: cloudSettings,
+      openRouter: getOpenRouterStatus(),
+      monthlyCap: getEffectiveMonthlyCap(cloudSettings),
+      scheduleStatus: isWithinAiSchedule(cloudSettings),
       metrics: {
         activeWindowsCount,
         humanHandoffCount
@@ -2002,6 +2034,35 @@ app.post('/api/whatsapp/meta/sync-website', async (req, res) => {
     }
     broadcastPlatformEvent('WHATSAPP_META_SETTINGS_UPDATED', result.settings);
     return res.json(result);
+  } catch (err) {
+    return res.status(500).json({ error: safeError(err) });
+  }
+});
+
+app.post('/api/whatsapp/meta/test-ai', async (req, res) => {
+  try {
+    const message = String(req.body?.message || 'Hola, ¿qué servicios ofrecen y cuánto cuesta una landing page?').trim();
+    const leadId = req.body?.leadId || null;
+    const lead = leadId ? await getCrmLeadByIdAsync(leadId) : null;
+    const settings = await getWhatsAppMetaSettingsAsync({ bypassCache: true });
+    const result = await generateWhatsAppAiReply({
+      lead,
+      incomingText: message,
+      settingsOverride: settings
+    });
+    if (!result.ok) {
+      return res.status(result.code === 'OPENROUTER_NOT_CONFIGURED' ? 503 : 502).json({
+        ...result,
+        openRouter: getOpenRouterStatus(),
+        monthlyCap: getEffectiveMonthlyCap(settings)
+      });
+    }
+    return res.json({
+      ...result,
+      openRouter: getOpenRouterStatus(),
+      monthlyCap: getEffectiveMonthlyCap(settings),
+      scheduleStatus: isWithinAiSchedule(settings)
+    });
   } catch (err) {
     return res.status(500).json({ error: safeError(err) });
   }

@@ -719,6 +719,20 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
     }
   };
 
+  const handleTestWhatsAppAi = async (message, leadId = null) => {
+    try {
+      const res = await fetch(getBackendEndpoint('/api/whatsapp/meta/test-ai'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message, leadId })
+      });
+      return await res.json().catch(() => ({ ok: false, error: 'Respuesta inválida del servidor' }));
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  };
+
   const handleToggleStrict24hGuard = async () => {
     const nextVal = !(metaWaStatus.settings?.strict24hWindowGuard ?? true);
     setIsUpdatingMetaSettings(true);
@@ -2415,6 +2429,7 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
           handleToggleStrict24hGuard={handleToggleStrict24hGuard}
           handleSaveMetaWaSettings={handleSaveMetaWaSettings}
           handleSyncWebsiteKnowledge={handleSyncWebsiteKnowledge}
+          handleTestWhatsAppAi={handleTestWhatsAppAi}
           computeClient24hWindow={computeClient24hWindow}
           handleToggleHandoff={handleToggleHandoff}
           metaWaMessageInput={metaWaMessageInput}

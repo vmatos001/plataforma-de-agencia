@@ -520,6 +520,27 @@ export async function sendMetaWhatsAppMessage({
     };
   }
 
+  // 2b. Verificar Tope Mensual de Meta (por defecto 1,000 mensajes gratis/mes)
+  const currentMonth = `${(now instanceof Date ? now : new Date(now)).getUTCFullYear()}-${String((now instanceof Date ? now : new Date(now)).getUTCMonth() + 1).padStart(2, '0')}`;
+  const capMode = settings.monthlyMessageCapMode === 'paid_custom' ? 'paid_custom' : 'free_1000';
+  const capLimit = capMode === 'free_1000'
+    ? 1000
+    : Math.max(10, Math.round(Number(settings.monthlyMessageCapLimit) || 1000));
+  const usedThisMonth = settings.monthlyOutboundMonth === currentMonth
+    ? Math.max(0, Number(settings.monthlyOutboundCount) || 0)
+    : 0;
+
+  if (sender === 'ai' && usedThisMonth >= capLimit) {
+    return {
+      ok: false,
+      blocked: true,
+      code: 'MONTHLY_META_CAP_REACHED',
+      leadId: lead?.id || null,
+      monthlyCap: { mode: capMode, month: currentMonth, used: usedThisMonth, limit: capLimit },
+      error: `Tope mensual de Meta alcanzado (${usedThisMonth}/${capLimit} mensajes en ${currentMonth}). Sube el límite en ⚙️ IA si deseas continuar respondiendo con IA este mes.`
+    };
+  }
+
   // 3. Verificar credenciales de Meta Cloud API
   const env = envOverrides || process.env;
   const accessToken = (env.META_WA_ACCESS_TOKEN || '').trim();
@@ -579,18 +600,29 @@ export async function sendMetaWhatsAppMessage({
 
   const wamid = data?.messages?.[0]?.id || null;
 
-  // 5. Registrar mensaje enviado en el CRM / Firestore
+  // 5. Registrar mensaje enviado en el CRM / Firestore e incrementar contador mensual Meta
   let updatedLead = lead;
   if (lead?.id) {
     updatedLead = await addWhatsAppMessageAsync(lead.id, {
       emisor: 'agencia',
       texto: cleanText,
       tipo: 'texto',
-      origen: sender === 'ai' ? 'meta_cloud_api_mcp' : 'meta_cloud_api_crm',
+      origen: sender === 'ai' ? 'meta_cloud_api_ai' : 'meta_cloud_api_crm',
       metaMessageId: wamid,
       metaWaId: targetPhone,
       status: 'sent'
     });
+  }
+
+  if (!settingsOverride) {
+    try {
+      await updateWhatsAppMetaSettingsAsync({
+        monthlyOutboundMonth: currentMonth,
+        monthlyOutboundCount: usedThisMonth + 1
+      });
+    } catch (err) {
+      console.warn('[Meta WhatsApp] No se pudo actualizar monthlyOutboundCount:', err.message);
+    }
   }
 
   return {
