@@ -587,22 +587,38 @@ export default function WhatsAppWebCrmView({
                 ) : (
                   chatMessages.map((m, i) => {
                     const isOut = m.emisor === 'agencia';
+                    const isAiMsg = m.origen === 'meta_cloud_api_ai' || m.origen === 'meta_cloud_api_mcp';
+                    const isFailed = m.status === 'failed';
                     return (
                       <div key={m.id || i} className={`flex ${isOut ? 'justify-end' : 'justify-start'}`}>
                         <div
                           className={`max-w-[82%] md:max-w-[68%] px-3 py-2 text-[13.5px] leading-[1.45] shadow-sm ${
                             isOut
-                              ? 'bg-[#005c4b] text-[#e9edef] rounded-lg rounded-tr-none'
+                              ? isFailed
+                                ? 'bg-[#3b1f26] border border-rose-500/40 text-[#e9edef] rounded-lg rounded-tr-none'
+                                : 'bg-[#005c4b] text-[#e9edef] rounded-lg rounded-tr-none'
                               : 'bg-[#202c33] text-[#e9edef] rounded-lg rounded-tl-none'
                           }`}
                         >
+                          {isOut && (
+                            <div className="text-[10px] font-bold uppercase tracking-wider mb-0.5 flex items-center gap-1.5">
+                              {isAiMsg ? (
+                                <span className="text-[#5eead4]">Agente IA</span>
+                              ) : (
+                                <span className="text-[#86efac]">Equipo Humano</span>
+                              )}
+                            </div>
+                          )}
                           <p className="whitespace-pre-wrap break-words">{m.texto}</p>
+                          {isFailed && (
+                            <div className="mt-1.5 pt-1 border-t border-rose-500/25 flex items-center gap-1 text-[10.5px] text-rose-300">
+                              <AlertCircle className="w-3 h-3 shrink-0" />
+                              <span>No entregado por Meta{m.errorDetail ? `: ${m.errorDetail}` : ''}</span>
+                            </div>
+                          )}
                           <div className="flex items-center justify-end gap-1.5 mt-1 text-[10.5px] text-[#ffffff99]">
-                            {m.origen === 'meta_cloud_api_mcp' && (
-                              <span className="text-[#a5f3fc] font-semibold">IA</span>
-                            )}
                             <span>{m.fechaHora || ''}</span>
-                            {isOut && (
+                            {isOut && !isFailed && (
                               <CheckCheck className={`w-3.5 h-3.5 ${m.status === 'read' ? 'text-[#53bdeb]' : 'text-[#ffffff88]'}`} />
                             )}
                           </div>

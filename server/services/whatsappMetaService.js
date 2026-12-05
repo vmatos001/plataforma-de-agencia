@@ -587,13 +587,29 @@ export async function sendMetaWhatsAppMessage({
 
   if (!response.ok) {
     const metaErr = data?.error || {};
+    const errMsg = metaErr.message || `Error HTTP ${response.status} al enviar por Meta Cloud API`;
+    if (lead?.id) {
+      try {
+        await addWhatsAppMessageAsync(lead.id, {
+          emisor: 'agencia',
+          texto: cleanText,
+          tipo: 'texto',
+          origen: sender === 'ai' ? 'meta_cloud_api_ai' : 'meta_cloud_api_crm',
+          metaWaId: targetPhone,
+          status: 'failed',
+          errorDetail: `${metaErr.code ? `(#${metaErr.code}) ` : ''}${errMsg}`
+        });
+      } catch (saveErr) {
+        console.warn('[Meta WhatsApp] No se pudo registrar mensaje fallido en historial:', saveErr.message);
+      }
+    }
     return {
       ok: false,
       blocked: false,
       code: metaErr.code ? `META_API_${metaErr.code}` : 'META_API_ERROR',
       httpStatus: response.status,
       window: windowStatus,
-      error: metaErr.message || `Error HTTP ${response.status} al enviar por Meta Cloud API`,
+      error: errMsg,
       metaError: metaErr
     };
   }
