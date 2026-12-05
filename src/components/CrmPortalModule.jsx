@@ -1766,19 +1766,19 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
               <span>Kanban</span>
             </button>
             <button
-              onClick={() => setActiveTab('contactos')}
-              className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-colors ${(activeTab === 'contactos' || activeTab === 'fichas_clientes' || activeTab === 'tabla') ? 'bg-slate-800 text-orange-400 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>Contactos</span>
-            </button>
-            <button
               onClick={() => setActiveTab('whatsapp_crm')}
               className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-colors ${activeTab === 'whatsapp_crm' ? 'bg-emerald-600/25 text-emerald-400 border border-emerald-500/40 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
             >
               <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
               <span>WhatsApp</span>
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            </button>
+            <button
+              onClick={() => setActiveTab('contactos')}
+              className={`px-3 py-1.5 rounded-md flex items-center gap-1.5 transition-colors ${(activeTab === 'contactos' || activeTab === 'fichas_clientes' || activeTab === 'tabla') ? 'bg-slate-800 text-orange-400 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Contactos</span>
             </button>
           </div>
 
@@ -1974,13 +1974,79 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
         </div>
       )}
 
-      {/* 3.1 CONTACTOS UNIFICADOS (LISTA POR DEFECTO + SWITCH A TARJETAS 360°) */}
+      {/* 3.1 CONTACTOS UNIFICADOS: UNA SOLA BARRA DE FILTROS + SWITCH LISTA / TARJETAS */}
       {(activeTab === 'contactos' || activeTab === 'fichas_clientes' || activeTab === 'tabla') && (
-        <div className="flex items-center justify-between gap-3 px-1">
-          <div className="text-xs text-slate-400">
-            Mostrando <span className="font-bold text-white">{filteredLeads.length}</span> contactos
+        <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 rounded-xl bg-[#0c1017] border border-slate-800">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-slate-500 font-mono text-[11px] mr-1">Filtrar:</span>
+            <button
+              onClick={() => setFichasFilter('todos')}
+              className={`px-3 py-1 rounded-lg transition-all font-medium ${
+                fichasFilter === 'todos'
+                  ? 'bg-orange-600 text-white font-semibold shadow-sm'
+                  : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Todos ({filteredLeads.length})
+            </button>
+            <button
+              onClick={() => setFichasFilter('ganado')}
+              className={`px-3 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 ${
+                fichasFilter === 'ganado'
+                  ? 'bg-emerald-600 text-white font-semibold shadow-sm'
+                  : 'bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'
+              }`}
+            >
+              <Crown className="w-3 h-3" />
+              <span>Cerrados ({leadsGanadosCount})</span>
+            </button>
+            <button
+              onClick={() => setFichasFilter('negociacion')}
+              className={`px-3 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 ${
+                fichasFilter === 'negociacion'
+                  ? 'bg-amber-600 text-white font-semibold shadow-sm'
+                  : 'bg-amber-500/10 text-amber-400 hover:bg-amber-500/20'
+              }`}
+            >
+              <Flame className="w-3 h-3" />
+              <span>Propuesta / Cierre ({leadsEnNegociacionCount})</span>
+            </button>
+            <button
+              onClick={() => setFichasFilter('scrapper')}
+              className={`px-3 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 ${
+                fichasFilter === 'scrapper'
+                  ? 'bg-sky-600 text-white font-semibold shadow-sm'
+                  : 'bg-sky-500/10 text-sky-400 hover:bg-sky-500/20'
+              }`}
+            >
+              <Download className="w-3 h-3" />
+              <span>Scrapper ({leadsDeScrapperCount})</span>
+            </button>
+            <button
+              onClick={() => setFichasFilter('manual')}
+              className={`px-3 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 ${
+                fichasFilter === 'manual'
+                  ? 'bg-purple-600 text-white font-semibold shadow-sm'
+                  : 'bg-purple-500/10 text-purple-400 hover:bg-purple-500/20'
+              }`}
+            >
+              <UserPlus className="w-3 h-3" />
+              <span>Manuales ({leadsManualesCount})</span>
+            </button>
+            <button
+              onClick={() => setFichasFilter('archivados')}
+              className={`px-3 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 ${
+                fichasFilter === 'archivados'
+                  ? 'bg-amber-600 text-white font-semibold shadow-sm'
+                  : 'bg-amber-500/10 text-amber-400 hover:bg-amber-500/20'
+              }`}
+            >
+              <Archive className="w-3 h-3" />
+              <span>Archivados ({archivedLeadsCount})</span>
+            </button>
           </div>
-          <div className="flex items-center bg-[#131926] border border-slate-800 rounded-lg p-0.5 text-xs">
+
+          <div className="flex items-center bg-[#131926] border border-slate-800 rounded-lg p-0.5 text-xs shrink-0">
             <button
               type="button"
               onClick={() => setContactosLayout('lista')}
@@ -2000,103 +2066,7 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
       )}
 
       {(activeTab === 'contactos' || activeTab === 'fichas_clientes' || activeTab === 'tabla') && contactosLayout === 'tarjetas' && (
-        <div className="space-y-5">
-          {/* Header de la Base de Datos */}
-          <div className="p-5 rounded-2xl bg-[#0c1017] border border-slate-800 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-orange-500/10 border border-orange-500/20 text-orange-400 flex items-center justify-center font-bold shrink-0">
-                <Users className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-base text-white flex items-center gap-2">
-                  <span>Base de Datos Centralizada de Clientes & Fichas 360°</span>
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Expedientes detallados con histórico de interacción, diagnóstico, propuesta comercial y acceso a servicios.
-                </p>
-              </div>
-            </div>
-            <div className="text-xs font-mono text-slate-400 bg-[#121826] px-3 py-1.5 rounded-xl border border-slate-800/80 shrink-0">
-              Total Fichas: <span className="text-white font-bold">{filteredLeads.length}</span>
-            </div>
-          </div>
-
-          {/* Filtros por Píldoras */}
-          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-[#0c1017] border border-slate-800">
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-slate-500 font-mono text-[11px] mr-1">Filtrar:</span>
-              <button
-                onClick={() => setFichasFilter('todos')}
-                className={`px-3 py-1 rounded-lg transition-all font-medium ${
-                  fichasFilter === 'todos'
-                    ? 'bg-orange-600 text-white font-semibold shadow-sm'
-                    : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                Todos ({filteredLeads.length})
-              </button>
-              <button
-                onClick={() => setFichasFilter('ganado')}
-                className={`px-3 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 ${
-                  fichasFilter === 'ganado'
-                    ? 'bg-emerald-600 text-white font-semibold shadow-sm'
-                    : 'bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20'
-                }`}
-              >
-                <Crown className="w-3 h-3" />
-                <span>👑 Clientes Cerrados ({leadsGanadosCount})</span>
-              </button>
-              <button
-                onClick={() => setFichasFilter('negociacion')}
-                className={`px-3 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 ${
-                  fichasFilter === 'negociacion'
-                    ? 'bg-amber-600 text-white font-semibold shadow-sm'
-                    : 'bg-amber-500/10 text-amber-400 hover:bg-amber-500/20'
-                }`}
-              >
-                <Flame className="w-3 h-3" />
-                <span>En Propuesta / Cierre ({leadsEnNegociacionCount})</span>
-              </button>
-              <button
-                onClick={() => setFichasFilter('scrapper')}
-                className={`px-3 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 ${
-                  fichasFilter === 'scrapper'
-                    ? 'bg-sky-600 text-white font-semibold shadow-sm'
-                    : 'bg-sky-500/10 text-sky-400 hover:bg-sky-500/20'
-                }`}
-              >
-                <Download className="w-3 h-3" />
-                <span>Desde Scrapper ({leadsDeScrapperCount})</span>
-              </button>
-              <button
-                onClick={() => setFichasFilter('manual')}
-                className={`px-3 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 ${
-                  fichasFilter === 'manual'
-                    ? 'bg-purple-600 text-white font-semibold shadow-sm'
-                    : 'bg-purple-500/10 text-purple-400 hover:bg-purple-500/20'
-                }`}
-              >
-                <UserPlus className="w-3 h-3" />
-                <span>Manuales ({leadsManualesCount})</span>
-              </button>
-              <button
-                onClick={() => setFichasFilter('archivados')}
-                className={`px-3 py-1 rounded-lg transition-all font-medium flex items-center gap-1.5 ${
-                  fichasFilter === 'archivados'
-                    ? 'bg-amber-600 text-white font-semibold shadow-sm'
-                    : 'bg-amber-500/10 text-amber-400 hover:bg-amber-500/20'
-                }`}
-              >
-                <Archive className="w-3 h-3" />
-                <span>📦 Archivados ({archivedLeadsCount})</span>
-              </button>
-            </div>
-
-            <div className="text-[11px] font-mono text-slate-400">
-              Mostrando <span className="text-white font-bold">{fichasLeads.length}</span> expedientes
-            </div>
-          </div>
-
+        <div className="space-y-4">
           {/* Grid de Fichas de Cliente 360° */}
           {fichasLeads.length === 0 ? (
             <div className="p-12 text-center rounded-2xl bg-[#0c1017] border border-slate-800/80 space-y-3">
@@ -2363,7 +2333,7 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 font-sans">
-              {filteredLeads.map(lead => (
+              {fichasLeads.map(lead => (
                 <tr key={lead.id} className="hover:bg-slate-800/30 transition-colors">
                   <td className="p-3">
                     <div className="font-semibold text-white">{lead.empresa}</div>
