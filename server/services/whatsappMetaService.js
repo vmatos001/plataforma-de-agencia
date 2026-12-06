@@ -762,6 +762,39 @@ export async function buildWhatsAppAgentContext({ leadIdOrPhone = null } = {}) {
     );
   }
 
+  let effectiveDriveContent = settings.driveSourceContent || '';
+  let effectiveDriveSyncedAt = settings.driveSyncedAt || null;
+  const autoSyncMins = Number(settings.driveAutoSyncMinutes);
+  if (settings.driveSourceUrl && Number.isFinite(autoSyncMins) && autoSyncMins > 0) {
+    const lastSyncMs = effectiveDriveSyncedAt ? new Date(effectiveDriveSyncedAt).getTime() : 0;
+    const isStale = !lastSyncMs || Number.isNaN(lastSyncMs) || Date.now() - lastSyncMs > autoSyncMins * 60 * 1000;
+    if (isStale) {
+      try {
+        const refreshed = await syncGoogleDriveKnowledge(settings.driveSourceUrl, { timeoutMs: 4500 });
+        if (refreshed?.ok && refreshed.settings?.driveSourceContent) {
+          effectiveDriveContent = refreshed.settings.driveSourceContent;
+          effectiveDriveSyncedAt = refreshed.syncedAt;
+        }
+      } catch {
+        // Fallback silencioso a la última copia en caché
+      }
+    }
+  }
+
+  if (effectiveDriveContent) {
+    const typeLabel =
+      settings.driveSourceType === 'google_sheet'
+        ? 'HOJA DE CÁLCULO / INVENTARIO GOOGLE SHEETS'
+        : settings.driveSourceType === 'google_doc'
+          ? 'DOCUMENTO MANUAL DE GOOGLE DOCS'
+          : 'ARCHIVO DE GOOGLE DRIVE';
+    sections.push(
+      '',
+      `# FUENTE DE VERDAD DINÁMICA: ${typeLabel} (${settings.driveSourceUrl || 'Google Drive'})`,
+      effectiveDriveContent
+    );
+  }
+
   return {
     agencyName: agency.nombreAgencia || 'Goglite Digital Hub',
     aiGlobalEnabled: settings.aiGlobalEnabled !== false,
@@ -773,7 +806,8 @@ export async function buildWhatsAppAgentContext({ leadIdOrPhone = null } = {}) {
       playbooks: Boolean(settings.usePlaybooks),
       extraKnowledgeBase: Boolean(settings.extraKnowledgeBase),
       knowledgeDocumentsCount: docs.length,
-      websiteSynced: Boolean(settings.websiteSourceContent)
+      websiteSynced: Boolean(settings.websiteSourceContent),
+      driveSynced: Boolean(effectiveDriveContent)
     },
     officialCatalog,
     activePlaybooks,
@@ -784,6 +818,15 @@ export async function buildWhatsAppAgentContext({ leadIdOrPhone = null } = {}) {
           url: settings.websiteSourceUrl,
           syncedAt: settings.websiteSyncedAt || null,
           chars: (settings.websiteSourceContent || '').length
+        }
+      : null,
+    driveSource: settings.driveSourceUrl
+      ? {
+          url: settings.driveSourceUrl,
+          type: settings.driveSourceType || 'drive_file',
+          syncedAt: effectiveDriveSyncedAt,
+          autoSyncMinutes: Number.isFinite(autoSyncMins) ? autoSyncMins : 15,
+          chars: effectiveDriveContent.length
         }
       : null,
     leadContext,
@@ -872,6 +915,171 @@ export async function syncWebsiteKnowledge(rawUrl = '', { fetchImpl = globalThis
     };
   } catch (err) {
     return { ok: false, error: `No se pudo leer el sitio web: ${err.message}` };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * Valida y convierte un enlace de Google Docs, Google Sheets o Google Drive en su URL oficial de exportación en texto/CSV.
+ */
+export function parseGoogleDriveSourceUrl(rawUrl = '') {
+  const input = String(rawUrl || '').trim();
+  if (!input) {
+    return { ok: false, error: 'Debes pegar el enlace de Google Docs, Google Sheets o Google Drive.' };
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(input.startsWith('http://') || input.startsWith('https://') ? input : `https://${input}`);
+  } catch {
+    return { ok: false, error: 'Enlace inválido. Pega la URL completa de Google Drive / Docs / Sheets.' };
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (host !== 'docs.google.com' && host !== 'drive.google.com') {
+    return {
+      ok: false,
+      error: 'Solo se permiten enlaces oficiales de Google Docs (docs.google.com) o Google Drive (drive.google.com).'
+    };
+  }
+
+  const fullUrl = parsed.toString();
+
+  // 1. Google Docs
+  const docMatch = parsed.pathname.match(/\/document\/d\/([a-zA-Z0-9_-]{10,})/);
+  if (host === 'docs.google.com' && docMatch) {
+    const fileId = docMatch[1];
+    return {
+      ok: true,
+      fileId,
+      sourceType: 'google_doc',
+      sourceUrl: fullUrl,
+      exportUrl: `https://docs.google.com/document/d/${fileId}/export?format=txt`
+    };
+  }
+
+  // 2. Google Sheets
+  const sheetMatch = parsed.pathname.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{10,})/);
+  if (host === 'docs.google.com' && sheetMatch) {
+    const fileId = sheetMatch[1];
+    const gidFromQuery = parsed.searchParams.get('gid');
+    const gidFromHash = (parsed.hash || '').match(/gid=(\d+)/)?.[1];
+    const gid = gidFromQuery || gidFromHash || '';
+    const exportUrl = gid
+      ? `https://docs.google.com/spreadsheets/d/${fileId}/export?format=csv&gid=${encodeURIComponent(gid)}`
+      : `https://docs.google.com/spreadsheets/d/${fileId}/export?format=csv`;
+    return {
+      ok: true,
+      fileId,
+      sourceType: 'google_sheet',
+      sourceUrl: fullUrl,
+      exportUrl
+    };
+  }
+
+  // 3. Archivo genérico en Google Drive (.txt, .md, .csv, .json)
+  const driveFileMatch = parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+  const driveIdParam = parsed.searchParams.get('id');
+  const fileId = driveFileMatch?.[1] || (driveIdParam && /^[a-zA-Z0-9_-]{10,}$/.test(driveIdParam) ? driveIdParam : null);
+  if (host === 'drive.google.com' && fileId) {
+    return {
+      ok: true,
+      fileId,
+      sourceType: 'drive_file',
+      sourceUrl: fullUrl,
+      exportUrl: `https://drive.google.com/uc?export=download&id=${fileId}`
+    };
+  }
+
+  return {
+    ok: false,
+    error: 'No se pudo identificar el ID del documento. Copia el enlace completo desde el botón "Compartir" en Google Drive.'
+  };
+}
+
+/**
+ * Descarga y guarda el contenido limpio de un Google Doc, Google Sheet o archivo de texto de Google Drive como Fuente de Verdad.
+ */
+export async function syncGoogleDriveKnowledge(rawUrl = '', { fetchImpl = globalThis.fetch, timeoutMs = 10000 } = {}) {
+  const info = parseGoogleDriveSourceUrl(rawUrl);
+  if (!info.ok) return info;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchImpl(info.exportUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: { 'User-Agent': 'GogliteAgentKnowledgeSync/1.0' }
+    });
+
+    if (res.status === 401 || res.status === 403) {
+      return {
+        ok: false,
+        error:
+          'El documento está privado. En Google Drive haz clic en "Compartir" → "Acceso general" → "Cualquier persona con el enlace (Lector)" y vuelve a sincronizar.'
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: `Google Drive respondió HTTP ${res.status}. Verifica que el enlace sea público (Cualquier persona con el enlace).`
+      };
+    }
+
+    const contentType = String(res.headers?.get?.('content-type') || '').toLowerCase();
+    const rawText = await res.text();
+
+    // Si Google redirigió a la pantalla de login HTML, el archivo es privado
+    if (
+      contentType.includes('text/html') &&
+      (/accounts\.google\.com|ServiceLogin|<title>.*Sign in|Google Drive - Access Denied/i.test(rawText) ||
+        rawText.trim().startsWith('<!DOCTYPE html') ||
+        rawText.trim().startsWith('<html'))
+    ) {
+      return {
+        ok: false,
+        error:
+          'El documento requiere inicio de sesión (está privado). En Google Drive ponlo en "Cualquier persona con el enlace (Lector)" y vuelve a intentarlo.'
+      };
+    }
+
+    const cleaned = rawText
+      .replace(/^\uFEFF/, '')
+      .replace(/\r\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+      .slice(0, 24000);
+
+    if (cleaned.length < 15) {
+      return {
+        ok: false,
+        error: 'El documento parece vacío o en un formato binario no legible (usa Google Docs, Google Sheets o un archivo .txt/.md/.csv).'
+      };
+    }
+
+    const syncedAt = new Date().toISOString();
+    const settings = await updateWhatsAppMetaSettingsAsync({
+      driveSourceUrl: info.sourceUrl,
+      driveSourceType: info.sourceType,
+      driveSourceContent: cleaned,
+      driveSyncedAt: syncedAt
+    });
+
+    return {
+      ok: true,
+      url: info.sourceUrl,
+      sourceType: info.sourceType,
+      chars: cleaned.length,
+      syncedAt,
+      preview: cleaned.slice(0, 260),
+      settings
+    };
+  } catch (err) {
+    return { ok: false, error: `No se pudo leer el documento de Google Drive: ${err.message}` };
   } finally {
     clearTimeout(timeout);
   }

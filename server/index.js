@@ -56,7 +56,8 @@ import {
   sendMetaWhatsAppMessage,
   evaluate24hWindow,
   buildWhatsAppAgentContext,
-  syncWebsiteKnowledge
+  syncWebsiteKnowledge,
+  syncGoogleDriveKnowledge
 } from './services/whatsappMetaService.js';
 import {
   handleInboundAutoReply,
@@ -2029,6 +2030,19 @@ app.get('/api/whatsapp/meta/agent-context', async (req, res) => {
 app.post('/api/whatsapp/meta/sync-website', async (req, res) => {
   try {
     const result = await syncWebsiteKnowledge(req.body?.url || '');
+    if (!result.ok) {
+      return res.status(400).json(result);
+    }
+    broadcastPlatformEvent('WHATSAPP_META_SETTINGS_UPDATED', result.settings);
+    return res.json(result);
+  } catch (err) {
+    return res.status(500).json({ error: safeError(err) });
+  }
+});
+
+app.post('/api/whatsapp/meta/sync-drive', async (req, res) => {
+  try {
+    const result = await syncGoogleDriveKnowledge(req.body?.url || '');
     if (!result.ok) {
       return res.status(400).json(result);
     }

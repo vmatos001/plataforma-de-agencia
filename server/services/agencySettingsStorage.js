@@ -173,6 +173,11 @@ const defaultAgencySettings = {
     websiteSourceUrl: '',
     websiteSourceContent: '',
     websiteSyncedAt: '',
+    driveSourceUrl: '',
+    driveSourceType: '',
+    driveSourceContent: '',
+    driveSyncedAt: '',
+    driveAutoSyncMinutes: 15,
     knowledgeDocuments: []
   },
   cuentasBancarias: {
@@ -457,6 +462,13 @@ export function saveAgencySettings(rawPatch = {}) {
             ...(typeof v.websiteSourceUrl === 'string' ? { websiteSourceUrl: v.websiteSourceUrl.trim().slice(0, 400) } : {}),
             ...(typeof v.websiteSourceContent === 'string' ? { websiteSourceContent: v.websiteSourceContent.trim().slice(0, 25000) } : {}),
             ...(typeof v.websiteSyncedAt === 'string' ? { websiteSyncedAt: v.websiteSyncedAt.trim().slice(0, 60) } : {}),
+            ...(typeof v.driveSourceUrl === 'string' ? { driveSourceUrl: v.driveSourceUrl.trim().slice(0, 500) } : {}),
+            ...(typeof v.driveSourceType === 'string' ? { driveSourceType: v.driveSourceType.trim().slice(0, 40) } : {}),
+            ...(typeof v.driveSourceContent === 'string' ? { driveSourceContent: v.driveSourceContent.trim().slice(0, 25000) } : {}),
+            ...(typeof v.driveSyncedAt === 'string' ? { driveSyncedAt: v.driveSyncedAt.trim().slice(0, 60) } : {}),
+            ...(Number.isFinite(Number(v.driveAutoSyncMinutes))
+              ? { driveAutoSyncMinutes: Math.max(0, Math.min(1440, Math.round(Number(v.driveAutoSyncMinutes)))) }
+              : {}),
             ...(Array.isArray(v.knowledgeDocuments)
               ? {
                   knowledgeDocuments: v.knowledgeDocuments

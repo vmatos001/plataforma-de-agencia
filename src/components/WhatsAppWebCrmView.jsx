@@ -93,6 +93,7 @@ export default function WhatsAppWebCrmView({
   onConvertToPresupuesto,
   onOpenContrato,
   handleToggleArchiveLead,
+  handleSyncDriveKnowledge,
   handleTestWhatsAppAi,
   fullScreen = false
 }) {
@@ -121,10 +122,17 @@ export default function WhatsAppWebCrmView({
     websiteSourceUrl: '',
     websiteSourceContent: '',
     websiteSyncedAt: '',
+    driveSourceUrl: '',
+    driveSourceType: '',
+    driveSourceContent: '',
+    driveSyncedAt: '',
+    driveAutoSyncMinutes: 15,
     knowledgeDocuments: []
   });
   const [isSyncingWebsite, setIsSyncingWebsite] = useState(false);
   const [websiteSyncFeedback, setWebsiteSyncFeedback] = useState(null);
+  const [isSyncingDrive, setIsSyncingDrive] = useState(false);
+  const [driveSyncFeedback, setDriveSyncFeedback] = useState(null);
   const [aiTestPrompt, setAiTestPrompt] = useState('Hola, ¿qué servicios ofrecen y cuánto cuesta una landing page?');
   const [isTestingAi, setIsTestingAi] = useState(false);
   const [aiTestResult, setAiTestResult] = useState(null);
@@ -152,9 +160,15 @@ export default function WhatsAppWebCrmView({
       websiteSourceUrl: s.websiteSourceUrl || '',
       websiteSourceContent: s.websiteSourceContent || '',
       websiteSyncedAt: s.websiteSyncedAt || '',
+      driveSourceUrl: s.driveSourceUrl || '',
+      driveSourceType: s.driveSourceType || '',
+      driveSourceContent: s.driveSourceContent || '',
+      driveSyncedAt: s.driveSyncedAt || '',
+      driveAutoSyncMinutes: Number.isFinite(Number(s.driveAutoSyncMinutes)) ? Number(s.driveAutoSyncMinutes) : 15,
       knowledgeDocuments: Array.isArray(s.knowledgeDocuments) ? s.knowledgeDocuments : []
     });
     setWebsiteSyncFeedback(null);
+    setDriveSyncFeedback(null);
     setAiTestResult(null);
   }, [metaWaStatus?.settings, isAiConfigOpen]);
 
@@ -204,6 +218,38 @@ export default function WhatsAppWebCrmView({
       }
     } finally {
       setIsSyncingWebsite(false);
+    }
+  };
+
+  const handleTriggerDriveSync = async () => {
+    if (!aiForm.driveSourceUrl.trim() || !handleSyncDriveKnowledge) return;
+    setIsSyncingDrive(true);
+    setDriveSyncFeedback(null);
+    try {
+      const res = await handleSyncDriveKnowledge(aiForm.driveSourceUrl.trim());
+      if (res?.ok) {
+        setAiForm((prev) => ({
+          ...prev,
+          driveSourceUrl: res.url || prev.driveSourceUrl,
+          driveSourceType: res.sourceType || prev.driveSourceType,
+          driveSourceContent: res.settings?.driveSourceContent || prev.driveSourceContent,
+          driveSyncedAt: res.syncedAt || new Date().toISOString()
+        }));
+        const label =
+          res.sourceType === 'google_sheet'
+            ? 'Google Sheet'
+            : res.sourceType === 'google_doc'
+              ? 'Google Doc'
+              : 'Archivo Drive';
+        setDriveSyncFeedback({
+          ok: true,
+          text: `${label} sincronizado (${(res.chars || 0).toLocaleString()} caracteres leídos).`
+        });
+      } else {
+        setDriveSyncFeedback({ ok: false, text: res?.error || 'No se pudo sincronizar el enlace de Google Drive.' });
+      }
+    } finally {
+      setIsSyncingDrive(false);
     }
   };
 
@@ -1434,6 +1480,59 @@ export default function WhatsAppWebCrmView({
                     <div className={`text-[11px] ${websiteSyncFeedback.ok ? 'text-[#00a884]' : 'text-amber-300'}`}>
                       {websiteSyncFeedback.ok ? '✓ ' : '⚠️ '}
                       {websiteSyncFeedback.text}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. Conectar Documento o Hoja de Google Drive (Docs / Sheets) */}
+                <div className="space-y-2 pt-2 border-t border-[#222e35]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-medium text-[#e9edef] flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-[#00a884]" />
+                      <span>Conectar Documento / Hoja de Google Drive</span>
+                    </div>
+                    <select
+                      value={aiForm.driveAutoSyncMinutes}
+                      onChange={(e) => setAiForm((prev) => ({ ...prev, driveAutoSyncMinutes: Number(e.target.value) }))}
+                      className="bg-[#202c33] border border-[#2a3942] rounded-md px-2 py-1 text-[10.5px] text-[#aebac1] focus:outline-none focus:border-[#00a884]"
+                      title="Frecuencia de actualización automática desde Google Drive"
+                    >
+                      <option value={5}>Auto-sync: cada 5 min</option>
+                      <option value={15}>Auto-sync: cada 15 min</option>
+                      <option value={60}>Auto-sync: cada 1 hora</option>
+                      <option value={0}>Solo sincronización manual</option>
+                    </select>
+                  </div>
+                  <p className="text-[11px] text-[#8696a0]">
+                    Ideal si el cliente no tiene web o maneja su manual / inventario dinámico en <strong>Google Docs</strong> o <strong>Google Sheets</strong>. Compártelo como <em>"Cualquier persona con el enlace (Lector)"</em>.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="url"
+                      value={aiForm.driveSourceUrl}
+                      onChange={(e) => setAiForm((prev) => ({ ...prev, driveSourceUrl: e.target.value }))}
+                      placeholder="https://docs.google.com/document/d/... o spreadsheets/d/..."
+                      className="flex-1 bg-[#202c33] border border-[#2a3942] rounded-lg px-3 py-2 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884]"
+                    />
+                    <button
+                      type="button"
+                      disabled={isSyncingDrive || !aiForm.driveSourceUrl.trim()}
+                      onClick={handleTriggerDriveSync}
+                      className="px-3 py-2 rounded-lg bg-[#0a332c] hover:bg-[#0d4239] disabled:opacity-40 text-[#00a884] border border-[#00a884]/30 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isSyncingDrive ? 'animate-spin' : ''}`} />
+                      <span>{isSyncingDrive ? 'Leyendo...' : 'Sincronizar Drive'}</span>
+                    </button>
+                  </div>
+                  {aiForm.driveSourceContent && !driveSyncFeedback && (
+                    <div className="text-[11px] text-[#00a884] font-mono">
+                      ✓ {aiForm.driveSourceType === 'google_sheet' ? 'Google Sheet' : aiForm.driveSourceType === 'google_doc' ? 'Google Doc' : 'Google Drive'} sincronizado ({aiForm.driveSourceContent.length.toLocaleString()} caracteres en memoria)
+                    </div>
+                  )}
+                  {driveSyncFeedback && (
+                    <div className={`text-[11px] ${driveSyncFeedback.ok ? 'text-[#00a884]' : 'text-amber-300'}`}>
+                      {driveSyncFeedback.ok ? '✓ ' : '⚠️ '}
+                      {driveSyncFeedback.text}
                     </div>
                   )}
                 </div>

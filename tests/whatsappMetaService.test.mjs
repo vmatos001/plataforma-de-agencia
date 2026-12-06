@@ -8,7 +8,8 @@ import {
   extractMetaMessageText,
   phonesMatch,
   inferCountryFromPhone,
-  sendMetaWhatsAppMessage
+  sendMetaWhatsAppMessage,
+  parseGoogleDriveSourceUrl
 } from '../server/services/whatsappMetaService.js';
 
 test('verifyMetaWebhookChallenge acepta token válido y rechaza inválidos', () => {
@@ -143,4 +144,19 @@ test('sendMetaWhatsAppMessage bloquea envíos de IA cuando el interruptor global
   assert.equal(res.ok, false);
   assert.equal(res.blocked, true);
   assert.equal(res.code, 'AI_GLOBAL_DISABLED');
+});
+
+test('parseGoogleDriveSourceUrl convierte Google Docs, Google Sheets y rechaza dominios no permitidos', () => {
+  const docRes = parseGoogleDriveSourceUrl('https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit?usp=sharing');
+  assert.equal(docRes.ok, true);
+  assert.equal(docRes.sourceType, 'google_doc');
+  assert.equal(docRes.exportUrl, 'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/export?format=txt');
+
+  const sheetRes = parseGoogleDriveSourceUrl('https://docs.google.com/spreadsheets/d/1XyZaBcDeFgHiJkLmNoPqRsTuVw/edit#gid=123456');
+  assert.equal(sheetRes.ok, true);
+  assert.equal(sheetRes.sourceType, 'google_sheet');
+  assert.equal(sheetRes.exportUrl, 'https://docs.google.com/spreadsheets/d/1XyZaBcDeFgHiJkLmNoPqRsTuVw/export?format=csv&gid=123456');
+
+  const badRes = parseGoogleDriveSourceUrl('https://evil.example.com/document/d/123456789012');
+  assert.equal(badRes.ok, false);
 });
