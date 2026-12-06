@@ -152,6 +152,7 @@ const defaultAgencySettings = {
     escalationMessageTemplate: 'Para atención directa con dirección, puedes escribirnos también a nuestra línea principal.',
     aiGlobalEnabled: true,
     aiAutoReplyEnabled: true,
+    aiAgentName: 'Giga (Asistente Virtual)',
     aiModel: '',
     monthlyMessageCapMode: 'free_1000', // 'free_1000' | 'paid_custom'
     monthlyMessageCapLimit: 1000,
@@ -421,6 +422,9 @@ export function saveAgencySettings(rawPatch = {}) {
               : {}),
             ...(typeof v.aiGlobalEnabled === 'boolean' ? { aiGlobalEnabled: v.aiGlobalEnabled } : {}),
             ...(typeof v.aiAutoReplyEnabled === 'boolean' ? { aiAutoReplyEnabled: v.aiAutoReplyEnabled } : {}),
+            ...(typeof v.aiAgentName === 'string' && v.aiAgentName.trim()
+              ? { aiAgentName: v.aiAgentName.trim().slice(0, 80) }
+              : {}),
             ...(typeof v.aiModel === 'string' ? { aiModel: v.aiModel.trim().slice(0, 120) } : {}),
             ...(v.monthlyMessageCapMode === 'free_1000' || v.monthlyMessageCapMode === 'paid_custom'
               ? { monthlyMessageCapMode: v.monthlyMessageCapMode }

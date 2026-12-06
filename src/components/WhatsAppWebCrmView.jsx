@@ -104,6 +104,7 @@ export default function WhatsAppWebCrmView({
   const [aiForm, setAiForm] = useState({
     aiGlobalEnabled: true,
     aiAutoReplyEnabled: true,
+    aiAgentName: 'Giga (Asistente Virtual)',
     aiModel: '',
     monthlyMessageCapMode: 'free_1000',
     monthlyMessageCapLimit: 1000,
@@ -134,6 +135,7 @@ export default function WhatsAppWebCrmView({
     setAiForm({
       aiGlobalEnabled: s.aiGlobalEnabled !== false,
       aiAutoReplyEnabled: s.aiAutoReplyEnabled !== false,
+      aiAgentName: s.aiAgentName || 'Giga (Asistente Virtual)',
       aiModel: s.aiModel || '',
       monthlyMessageCapMode: s.monthlyMessageCapMode === 'paid_custom' ? 'paid_custom' : 'free_1000',
       monthlyMessageCapLimit: Number(s.monthlyMessageCapLimit) || 1000,
@@ -603,7 +605,9 @@ export default function WhatsAppWebCrmView({
                           {isOut && (
                             <div className="text-[10px] font-bold uppercase tracking-wider mb-0.5 flex items-center gap-1.5">
                               {isAiMsg ? (
-                                <span className="text-[#5eead4]">Agente IA</span>
+                                <span className="text-[#5eead4]">
+                                  {metaWaStatus?.settings?.aiAgentName || 'Giga (Asistente Virtual)'}
+                                </span>
                               ) : (
                                 <span className="text-[#86efac]">Equipo Humano</span>
                               )}
@@ -1081,6 +1085,18 @@ export default function WhatsAppWebCrmView({
                   >
                     {metaWaStatus?.openRouter?.configured ? 'OpenRouter Conectado' : 'Falta OPENROUTER_API_KEY'}
                   </span>
+                </div>
+
+                {/* Nombre editable del Agente IA */}
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-[#aebac1]">Nombre del Agente IA (visible en el chat del CRM y en su identidad)</label>
+                  <input
+                    type="text"
+                    value={aiForm.aiAgentName}
+                    onChange={(e) => setAiForm((prev) => ({ ...prev, aiAgentName: e.target.value }))}
+                    placeholder="Ej: Giga (Asistente Virtual)"
+                    className="w-full bg-[#202c33] border border-[#2a3942] rounded-lg px-3 py-2 text-xs text-[#e9edef] placeholder:text-[#667781] focus:outline-none focus:border-[#00a884]"
+                  />
                 </div>
 
                 {/* Auto-respuesta + Modelo */}

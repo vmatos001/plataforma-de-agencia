@@ -713,8 +713,10 @@ export async function buildWhatsAppAgentContext({ leadIdOrPhone = null } = {}) {
     }
   }
 
+  const agentName = (settings.aiAgentName || 'Giga (Asistente Virtual)').trim();
   const sections = [
     `# IDENTIDAD Y MASTER PROMPT (${agency.nombreAgencia || 'Goglite Digital Hub'})`,
+    `Tu nombre oficial como asistente es: ${agentName}.`,
     settings.aiMasterPrompt || '',
     '',
     '# REGLAS DE ESCALADO A HUMANO',
