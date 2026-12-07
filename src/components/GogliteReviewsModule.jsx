@@ -114,6 +114,29 @@ const GOGLITE_AGENCY_SEED = {
   }
 };
 
+function stripDerivedForFirestore(biz) {
+  if (!biz || typeof biz !== 'object') return biz;
+  const { stats, planFeatures, googleReviewUrl, ...clean } = biz;
+  return clean;
+}
+
+async function apiJson(method, endpoint, body) {
+  const res =
+    body !== undefined
+      ? await apiClient[method](endpoint, body)
+      : await apiClient[method](endpoint);
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    throw new Error(data?.error || `HTTP ${res.status}`);
+  }
+  return data;
+}
+
 function slugifyLocal(raw = '') {
   return String(raw || '')
     .normalize('NFD')
@@ -163,10 +186,10 @@ export default function GogliteReviewsModule() {
       // 1. Estado de OpenRouter y configuración (con fallback público sin secretos)
       let stData = null;
       try {
-        stData = await apiClient.get('/api/reviews/status');
+        stData = await apiJson('get', '/api/reviews/status');
       } catch {
         try {
-          stData = await apiClient.get('/api/public/reviews/status');
+          stData = await apiJson('get', '/api/public/reviews/status');
         } catch {
           stData = null;
         }
@@ -178,14 +201,14 @@ export default function GogliteReviewsModule() {
       let loadedSubmissions = null;
       try {
         const [bizData, subData] = await Promise.all([
-          apiClient.get('/api/reviews/businesses'),
-          apiClient.get(`/api/reviews/submissions${subQuery}`)
+          apiJson('get', '/api/reviews/businesses'),
+          apiJson('get', `/api/reviews/submissions${subQuery}`)
         ]);
         loadedBusinesses = Array.isArray(bizData?.businesses) ? bizData.businesses : [];
         loadedSubmissions = Array.isArray(subData?.submissions) ? subData.submissions : [];
         // Espejo silencioso a Firestore para ClientCmsPortal
         if (loadedBusinesses.length > 0) {
-          loadedBusinesses.forEach((b) => saveReviewBusinessCloud(b));
+          loadedBusinesses.forEach((b) => saveReviewBusinessCloud(stripDerivedForFirestore(b)));
         }
       } catch {
         const [cloudBiz, cloudSubs] = await Promise.all([
@@ -198,7 +221,7 @@ export default function GogliteReviewsModule() {
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()
           };
-          await saveReviewBusinessCloud(seed);
+          await saveReviewBusinessCloud(stripDerivedForFirestore(seed));
           loadedBusinesses = [seed];
         } else {
           loadedBusinesses = cloudBiz;
@@ -224,7 +247,7 @@ export default function GogliteReviewsModule() {
     try {
       const [leadsRes, cmsRes] = await Promise.allSettled([
         getCrmLeadsCloud(),
-        apiClient.get('/api/cms/sites')
+        apiJson('get', '/api/cms/sites')
       ]);
       if (leadsRes.status === 'fulfilled' && Array.isArray(leadsRes.value)) {
         setCrmClients(leadsRes.value);
@@ -354,10 +377,10 @@ export default function GogliteReviewsModule() {
       let savedBiz = null;
       try {
         if (editingForm.id) {
-          const resp = await apiClient.put(`/api/reviews/businesses/${encodeURIComponent(editingForm.id)}`, payload);
+          const resp = await apiJson('put', `/api/reviews/businesses/${encodeURIComponent(editingForm.id)}`, payload);
           savedBiz = resp?.business || { ...editingForm, ...payload };
         } else {
-          const resp = await apiClient.post('/api/reviews/businesses', payload);
+          const resp = await apiJson('post', '/api/reviews/businesses', payload);
           savedBiz = resp?.business || null;
         }
       } catch {
@@ -372,7 +395,7 @@ export default function GogliteReviewsModule() {
         };
       }
       if (savedBiz?.id) {
-        await saveReviewBusinessCloud(savedBiz);
+        await saveReviewBusinessCloud(stripDerivedForFirestore(savedBiz));
       }
       setEditingForm(null);
       await loadAll();
@@ -389,7 +412,7 @@ export default function GogliteReviewsModule() {
     }
     try {
       try {
-        await apiClient.delete(`/api/reviews/businesses/${encodeURIComponent(biz.id)}`);
+        await apiJson('delete', `/api/reviews/businesses/${encodeURIComponent(biz.id)}`);
       } catch {
         // continuar con eliminación en Firestore
       }
