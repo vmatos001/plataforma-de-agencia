@@ -133,6 +133,26 @@ import {
   clearFailedAuthAttempts
 } from './middleware/rateLimiter.js';
 import { logSecurityEvent } from './services/auditLogger.js';
+import {
+  PLAN_CATALOG as REVIEWS_PLAN_CATALOG,
+  buildGoogleReviewUrl,
+  createBusinessAsync as createReviewBusinessAsync,
+  deleteBusinessAsync as deleteReviewBusinessAsync,
+  getBusinessByIdAsync as getReviewBusinessByIdAsync,
+  getBusinessBySlugAsync as getReviewBusinessBySlugAsync,
+  getBusinessMonthlyQuota as getReviewBusinessMonthlyQuota,
+  incrementBusinessMonthlyUsageAsync as incrementReviewBusinessMonthlyUsageAsync,
+  listBusinessesAsync as listReviewBusinessesAsync,
+  listSubmissionsAsync as listReviewSubmissionsAsync,
+  recordSubmissionAsync as recordReviewSubmissionAsync,
+  toPublicBusiness as toPublicReviewBusiness,
+  updateBusinessAsync as updateReviewBusinessAsync,
+  updateSubmissionActionAsync as updateReviewSubmissionActionAsync
+} from './services/reviewsStorage.js';
+import {
+  generateReviewDraft,
+  getReviewsOpenRouterStatus
+} from './services/openRouterReviewService.js';
 
 import path from 'path';
 import fs from 'fs';
@@ -155,10 +175,15 @@ const ALLOWED_ORIGINS = [
   'https://goglite-agency.firebaseapp.com',
   'https://goglite-agency.vercel.app',
   'https://agencia.goglite.com',
+  'https://reviews.goglite.com',
+  'https://opina.goglite.com',
   'http://localhost:5173',
+  'http://localhost:5174',
   'http://localhost:3001',
+  'http://localhost:3002',
   'http://127.0.0.1:5173',
-  'http://127.0.0.1:3001'
+  'http://127.0.0.1:3001',
+  ...(process.env.REVIEWS_PUBLIC_BASE_URL ? [process.env.REVIEWS_PUBLIC_BASE_URL.trim().replace(/\/+$/, '')] : [])
 ];
 
 function safeError(err, fallback = 'Error interno del servidor') {
@@ -199,8 +224,21 @@ app.use((req, res, next) => {
     req.method === 'GET' &&
     (cleanPath === '/cms.js' || /^\/api\/cms\/content\/[^/]+$/.test(cleanPath));
 
+  const isPublicReviewsEndpoint =
+    /^\/api\/public\/reviews\/businesses\/[^/]+$/.test(cleanPath) ||
+    cleanPath === '/api/public/reviews/generate' ||
+    /^\/api\/public\/reviews\/[^/]+\/track$/.test(cleanPath);
+
   if (isPublicCmsAsset) {
     return cors({ origin: '*', methods: ['GET', 'OPTIONS'] })(req, res, next);
+  }
+
+  if (isPublicReviewsEndpoint) {
+    return cors({
+      origin: '*',
+      methods: ['GET', 'POST', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Accept']
+    })(req, res, next);
   }
 
   return cors({
@@ -236,7 +274,8 @@ const PUBLIC_GET_ROUTES = [
   /^\/api\/agency\/branding$/,
   /^\/api\/portal\/[^/]+$/,
   /^\/api\/cms\/content\/[^/]+$/,
-  /^\/api\/webhooks\/meta-whatsapp$/
+  /^\/api\/webhooks\/meta-whatsapp$/,
+  /^\/api\/public\/reviews\/businesses\/[^/]+$/
 ];
 
 const PUBLIC_POST_ROUTES = [
@@ -244,7 +283,9 @@ const PUBLIC_POST_ROUTES = [
   /^\/api\/portal\/[^/]+\/(update|upload-assets|sync-drive)$/,
   /^\/api\/presupuestos\/[^/]+\/(view|accept)$/,
   /^\/api\/ai\/generate$/,
-  /^\/api\/webhooks\/meta-whatsapp$/
+  /^\/api\/webhooks\/meta-whatsapp$/,
+  /^\/api\/public\/reviews\/generate$/,
+  /^\/api\/public\/reviews\/[^/]+\/track$/
 ];
 
 app.use('/api', (req, res, next) => {
@@ -2675,6 +2716,223 @@ app.get('/cms.js', (req, res) => {
   });
 })();
   `);
+});
+
+// =========================================================================
+// MÓDULO GOGLITE REVIEWS — API PÚBLICA (ENCUESTAS) Y ADMIN (CRM)
+// =========================================================================
+const reviewsIpHits = new Map();
+const REVIEWS_MAX_HITS_PER_HOUR = 12;
+
+function checkReviewsIpRateLimit(ip) {
+  const now = Date.now();
+  const windowMs = 60 * 60 * 1000;
+  const list = (reviewsIpHits.get(ip) || []).filter((ts) => now - ts < windowMs);
+  if (list.length >= REVIEWS_MAX_HITS_PER_HOUR) {
+    reviewsIpHits.set(ip, list);
+    return { allowed: false, remaining: 0 };
+  }
+  list.push(now);
+  reviewsIpHits.set(ip, list);
+  return { allowed: true, remaining: REVIEWS_MAX_HITS_PER_HOUR - list.length };
+}
+
+// --- RUTAS PÚBLICAS DE ENCUESTA (consumidas por reviews.goglite.com y widget.js) ---
+app.get('/api/public/reviews/businesses/:slug', async (req, res) => {
+  try {
+    const business = await getReviewBusinessBySlugAsync(req.params.slug);
+    if (!business || !business.isActive) {
+      return res.status(404).json({ ok: false, error: 'Negocio no encontrado o inactivo.' });
+    }
+    return res.json({ ok: true, business: toPublicReviewBusiness(business) });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: safeError(err, 'Error consultando negocio.') });
+  }
+});
+
+app.post('/api/public/reviews/generate', async (req, res) => {
+  try {
+    const { slug, rating = null, answers = {}, source = 'direct', website = '', variation = 0 } = req.body || {};
+
+    // Honeypot anti-bot
+    if (String(website || '').trim().length > 0) {
+      return res.status(400).json({ ok: false, error: 'Solicitud inválida.' });
+    }
+
+    const business = await getReviewBusinessBySlugAsync(slug);
+    if (!business || !business.isActive) {
+      return res.status(404).json({ ok: false, error: 'Negocio no encontrado o inactivo.' });
+    }
+
+    const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+    const rate = checkReviewsIpRateLimit(clientIp);
+    if (!rate.allowed) {
+      return res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMITED',
+        error: 'Has alcanzado el límite temporal de envíos. Puedes ir directo a Google Maps.',
+        googleReviewUrl: buildGoogleReviewUrl(business.googlePlaceId, business.googleReviewFallbackUrl)
+      });
+    }
+
+    const parsedRating =
+      rating !== null && rating !== '' && Number.isInteger(Number(rating)) && Number(rating) >= 1 && Number(rating) <= 5
+        ? Number(rating)
+        : null;
+
+    const publicAnswersForPrompt = [];
+    const publicAnswersMap = {};
+    const internalParts = [];
+
+    for (const q of business.questions || []) {
+      const rawVal = String(answers?.[q.id] || '').trim().slice(0, 400);
+      if (!rawVal) continue;
+      if (q.isInternalOnly) {
+        internalParts.push(rawVal);
+      } else {
+        publicAnswersMap[q.id] = rawVal;
+        publicAnswersForPrompt.push({
+          id: q.id,
+          label: q.label,
+          answer: rawVal,
+          isInternalOnly: false
+        });
+      }
+    }
+
+    const internalImprovement = internalParts.join(' | ');
+    const googleReviewUrl = buildGoogleReviewUrl(business.googlePlaceId, business.googleReviewFallbackUrl);
+    const quota = getReviewBusinessMonthlyQuota(business);
+
+    let aiResult = { ok: true, draft: '', skippedReason: null, modelUsed: null };
+
+    if (quota.reached) {
+      aiResult = {
+        ok: true,
+        draft: '',
+        skippedReason: 'MONTHLY_QUOTA_REACHED',
+        modelUsed: null
+      };
+    } else {
+      const variationHints = [
+        '',
+        'Usa una apertura distinta y un ritmo ligeramente más breve.',
+        'Enfócate primero en el trato o resultado y cierra con una recomendación natural.'
+      ];
+      aiResult = await generateReviewDraft({
+        business,
+        rating: parsedRating,
+        publicAnswers: publicAnswersForPrompt,
+        variationHint: variationHints[Number(variation) % variationHints.length] || ''
+      });
+
+      if (aiResult.ok && aiResult.draft) {
+        await incrementReviewBusinessMonthlyUsageAsync(business.id);
+      }
+    }
+
+    const submission = await recordReviewSubmissionAsync({
+      businessId: business.id,
+      businessSlug: business.slug,
+      businessName: business.name,
+      rating: parsedRating,
+      publicAnswers: publicAnswersMap,
+      internalImprovement,
+      generatedReview: aiResult.ok ? aiResult.draft : '',
+      draftSkippedReason: aiResult.ok ? aiResult.skippedReason : aiResult.code || 'AI_FALLBACK',
+      modelUsed: aiResult.modelUsed || null,
+      source
+    });
+
+    return res.json({
+      ok: true,
+      submissionId: submission.id,
+      draft: aiResult.ok ? aiResult.draft : '',
+      draftSkippedReason: aiResult.ok ? aiResult.skippedReason : aiResult.code || 'AI_UNAVAILABLE',
+      aiError: aiResult.ok ? null : aiResult.error,
+      modelUsed: aiResult.modelUsed || null,
+      googleReviewUrl
+    });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: safeError(err, 'Error generando borrador de reseña.') });
+  }
+});
+
+app.post('/api/public/reviews/:submissionId/track', async (req, res) => {
+  try {
+    const { action } = req.body || {};
+    const updated = await updateReviewSubmissionActionAsync(req.params.submissionId, action);
+    if (!updated) {
+      return res.status(404).json({ ok: false, error: 'Registro no encontrado o acción inválida.' });
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: safeError(err, 'Error registrando acción.') });
+  }
+});
+
+// --- RUTAS ADMIN PROTEGIDAS POR SESIÓN CRM (requireAuth en gatekeeper /api) ---
+app.get('/api/reviews/status', (_req, res) => {
+  res.json({
+    ok: true,
+    publicBaseUrl: (process.env.REVIEWS_PUBLIC_BASE_URL || 'https://reviews.goglite.com').trim().replace(/\/+$/, ''),
+    openRouter: getReviewsOpenRouterStatus(),
+    plans: Object.values(REVIEWS_PLAN_CATALOG)
+  });
+});
+
+app.get('/api/reviews/businesses', async (_req, res) => {
+  try {
+    const businesses = await listReviewBusinessesAsync();
+    res.json({ ok: true, businesses });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: safeError(err, 'Error listando negocios de Reviews.') });
+  }
+});
+
+app.post('/api/reviews/businesses', async (req, res) => {
+  try {
+    const business = await createReviewBusinessAsync(req.body || {});
+    return res.status(201).json({ ok: true, business });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.put('/api/reviews/businesses/:id', async (req, res) => {
+  try {
+    const business = await updateReviewBusinessAsync(req.params.id, req.body || {});
+    if (!business) {
+      return res.status(404).json({ ok: false, error: 'Negocio no encontrado.' });
+    }
+    return res.json({ ok: true, business });
+  } catch (err) {
+    return res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.delete('/api/reviews/businesses/:id', async (req, res) => {
+  try {
+    const existing = await getReviewBusinessByIdAsync(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ ok: false, error: 'Negocio no encontrado.' });
+    }
+    await deleteReviewBusinessAsync(req.params.id);
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: safeError(err, 'Error eliminando negocio.') });
+  }
+});
+
+app.get('/api/reviews/submissions', async (req, res) => {
+  try {
+    const businessId = req.query.businessId ? String(req.query.businessId) : null;
+    const days = req.query.days ? Number(req.query.days) : null;
+    const submissions = await listReviewSubmissionsAsync(businessId, days);
+    res.json({ ok: true, submissions });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: safeError(err, 'Error consultando respuestas de Reviews.') });
+  }
 });
 
 // Serve assets directly from public/assets and dist

@@ -21,7 +21,8 @@ import {
   AlertCircle,
   BookOpen,
   Palette,
-  Check
+  Check,
+  Star
 } from 'lucide-react';
 import AgencyWhiteLabelSettingsModal from './components/AgencyWhiteLabelSettingsModal';
 import { DEFAULT_AGENCY_BRANDING } from './constants/defaultAgencyBranding';
@@ -62,6 +63,7 @@ const PublicClientPortal = lazy(() => import('./components/PublicClientPortal'))
 const ClientCmsPortal = lazy(() => import('./components/ClientCmsPortal'));
 const ProspectorModule = lazy(() => import('./components/ProspectorModule'));
 const PlaybooksReglasModule = lazy(() => import('./components/PlaybooksReglasModule'));
+const GogliteReviewsModule = lazy(() => import('./components/GogliteReviewsModule'));
 
 function ModuleLoadingFallback({ label = 'Cargando módulo...' }) {
   return (
@@ -160,6 +162,7 @@ const SIDEBAR_MODULE_META = {
   desarrollo_prd: { navId: 'desarrollo_prd', icon: Layout, title: 'Centro Desarrollo & PRD' },
   seo_motor: { navId: 'seo_motor', icon: ShieldCheck, title: 'Launch QA & Control de Calidad' },
   headless_cms: { navId: 'headless_cms', icon: Globe, title: 'Hub Headless CMS' },
+  goglite_reviews: { navId: 'goglite_reviews', icon: Star, title: 'Goglite Reviews & Calidad IA' },
   playbooks_manual: { navId: 'playbooks_manual', icon: BookOpen, title: 'Manual Operativo, Playbooks & Kaizen' },
   finanzas: { navId: 'gestion_rentabilidad', icon: DollarSign, title: 'Rentabilidad & P&L (Exclusivo Admin)' }
 };
@@ -1298,6 +1301,8 @@ export default function App() {
                   setActiveModule('gestion_rentabilidad');
                 }}
               />
+            ) : activeModule === 'goglite_reviews' ? (
+              <GogliteReviewsModule />
             ) : activeModule === 'playbooks_manual' ? (
               <PlaybooksReglasModule currentUser={currentUser} />
             ) : activeModule === 'gestion_rentabilidad' ? (

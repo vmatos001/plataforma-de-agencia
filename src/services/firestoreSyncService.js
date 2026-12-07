@@ -1736,3 +1736,56 @@ export async function saveUserSprintTimerCloud(userId, timerData) {
   const cleanUser = String(userId).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
   return saveAppStateCloud(`sprint_timer_${cleanUser}`, 'timer', timerData);
 }
+
+// =========================================================================
+// GOGLITE REVIEWS — PERSISTENCIA CLOUD FIRESTORE (review_businesses / review_submissions)
+// =========================================================================
+
+export async function getReviewBusinessBySlugCloud(slug) {
+  const clean = String(slug || '').trim().toLowerCase();
+  if (!clean) return null;
+  try {
+    await ensureAuth();
+    const bySlugQ = query(collection(db, 'review_businesses'), where('slug', '==', clean));
+    const snap = await getDocs(bySlugQ);
+    if (!snap.empty) {
+      return snap.docs[0].data();
+    }
+    const byCmsQ = query(collection(db, 'review_businesses'), where('cmsSlug', '==', clean));
+    const cmsSnap = await getDocs(byCmsQ);
+    if (!cmsSnap.empty) {
+      return cmsSnap.docs[0].data();
+    }
+    return null;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error consultando review_businesses por slug:', clean, err);
+    return null;
+  }
+}
+
+export async function getReviewSubmissionsByBusinessCloud(businessId, days = 30) {
+  if (!businessId) return [];
+  try {
+    await ensureAuth();
+    const q = query(collection(db, 'review_submissions'), where('businessId', '==', String(businessId)));
+    const snap = await getDocs(q);
+    let rows = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data();
+      if (data && data.id) rows.push(data);
+    });
+    rows.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    const parsedDays = Number(days);
+    if (Number.isFinite(parsedDays) && parsedDays > 0) {
+      const cutoff = Date.now() - parsedDays * 24 * 60 * 60 * 1000;
+      rows = rows.filter((s) => {
+        const ts = s.createdAt ? new Date(s.createdAt).getTime() : NaN;
+        return !Number.isNaN(ts) && ts >= cutoff;
+      });
+    }
+    return rows.slice(0, 500);
+  } catch (err) {
+    console.warn('[FirestoreSync] Error consultando review_submissions:', businessId, err);
+    return [];
+  }
+}

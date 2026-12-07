@@ -11,6 +11,7 @@ export const MODULE_IDS = [
   'desarrollo_prd',
   'seo_motor',
   'headless_cms',
+  'goglite_reviews',
   'playbooks_manual',
   'finanzas'
 ];
@@ -22,6 +23,7 @@ export const DEFAULT_MODULES_CONFIG = {
   desarrollo_prd: { enabled: true, customLabel: 'Desarrollo & PRD' },
   seo_motor: { enabled: true, customLabel: 'Launch QA & Calidad' },
   headless_cms: { enabled: true, customLabel: 'Headless CMS' },
+  goglite_reviews: { enabled: true, customLabel: 'Goglite Reviews' },
   playbooks_manual: { enabled: true, customLabel: 'Playbooks & Kaizen' },
   finanzas: { enabled: true, customLabel: 'Finanzas & P&L' }
 };
@@ -40,6 +42,7 @@ export const AGENCY_PRESETS = {
       desarrollo_prd: { enabled: true, customLabel: 'Desarrollo & PRD' },
       seo_motor: { enabled: true, customLabel: 'Launch QA & Calidad' },
       headless_cms: { enabled: true, customLabel: 'Headless CMS' },
+      goglite_reviews: { enabled: true, customLabel: 'Goglite Reviews' },
       playbooks_manual: { enabled: true, customLabel: 'Playbooks & Kaizen' },
       finanzas: { enabled: true, customLabel: 'Finanzas & P&L' }
     },
@@ -190,6 +193,7 @@ export const AGENCY_PRESETS = {
       desarrollo_prd: { enabled: true, customLabel: 'Ejecución SEO & GEO' },
       seo_motor: { enabled: true, customLabel: 'Auditoría SEO & QA' },
       headless_cms: { enabled: true, customLabel: 'Headless CMS' },
+      goglite_reviews: { enabled: true, customLabel: 'Goglite Reviews' },
       playbooks_manual: { enabled: true, customLabel: 'Playbooks SEO' },
       finanzas: { enabled: true, customLabel: 'Finanzas & P&L' }
     },
@@ -287,6 +291,7 @@ export const AGENCY_PRESETS = {
       desarrollo_prd: { enabled: true, customLabel: 'Proyectos & Tareas' },
       seo_motor: { enabled: true, customLabel: 'QA & Entregables' },
       headless_cms: { enabled: true, customLabel: 'CMS & Portal' },
+      goglite_reviews: { enabled: true, customLabel: 'Reseñas & Calidad' },
       playbooks_manual: { enabled: true, customLabel: 'Playbooks' },
       finanzas: { enabled: true, customLabel: 'Finanzas & P&L' }
     },

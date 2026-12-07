@@ -1,0 +1,993 @@
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import {
+  Plus,
+  QrCode,
+  ExternalLink,
+  Pencil,
+  Trash2,
+  MessageSquareLock,
+  Building2,
+  CheckCircle2,
+  AlertTriangle,
+  Star,
+  Sparkles,
+  X,
+  FileText,
+  FileSpreadsheet,
+  FileDown,
+  Upload,
+  RefreshCw,
+  Import,
+  Globe
+} from 'lucide-react';
+import { apiClient } from '../services/apiClient';
+import { getCrmLeadsCloud } from '../services/firestoreSyncService';
+import ReviewsQrStudioModal from './ReviewsQrStudioModal.jsx';
+import {
+  computeReviewsReportMetrics,
+  exportReviewsReportExcelCsv,
+  exportReviewsReportMarkdown,
+  exportReviewsReportPdf
+} from '../utils/reviewsReportExporter.js';
+
+const FALLBACK_PLANS = [
+  {
+    id: 'starter',
+    name: 'Starter',
+    defaultMonthlyAiLimit: 100,
+    summary: '100 borradores IA/mes · Enlaces QR y WhatsApp · Bandeja de feedback interno.'
+  },
+  {
+    id: 'pro',
+    name: 'Pro',
+    defaultMonthlyAiLimit: 300,
+    summary: '300 borradores IA/mes · Todo lo de Starter + Widget Botón/Pop-up web + Colores y logo.'
+  },
+  {
+    id: 'agency',
+    name: 'Agency',
+    defaultMonthlyAiLimit: 1000,
+    summary: '1,000 borradores IA/mes · Todo lo de Pro + Marca blanca (oculta el pie Goglite Reviews).'
+  }
+];
+
+const EMPTY_FORM = {
+  id: null,
+  name: '',
+  slug: '',
+  category: '',
+  tone: 'cercano, natural y profesional',
+  locale: 'es-DO',
+  googlePlaceId: '',
+  googleReviewFallbackUrl: '',
+  cmsSlug: '',
+  crmLeadId: '',
+  aiEnabled: true,
+  monthlyAiLimit: 100,
+  plan: 'starter',
+  notifyEmail: '',
+  isActive: true,
+  branding: {
+    primaryColor: '#0f172a',
+    accentColor: '#2563eb',
+    logoUrl: '',
+    ogImageUrl: ''
+  }
+};
+
+function slugifyLocal(raw = '') {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+}
+
+export default function GogliteReviewsModule() {
+  const [tab, setTab] = useState('businesses');
+  const [status, setStatus] = useState(null);
+  const [businesses, setBusinesses] = useState([]);
+  const [submissions, setSubmissions] = useState([]);
+  const [filterBusinessId, setFilterBusinessId] = useState('');
+  const [filterDays, setFilterDays] = useState('30');
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+
+  const [qrBusiness, setQrBusiness] = useState(null);
+  const [editingForm, setEditingForm] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  // Catálogo para importar desde CRM / CMS
+  const [crmClients, setCrmClients] = useState([]);
+  const [cmsSites, setCmsSites] = useState([]);
+  const [loadingSources, setLoadingSources] = useState(false);
+
+  const plans = status?.plans?.length ? status.plans : FALLBACK_PLANS;
+  const publicBaseUrl =
+    status?.publicBaseUrl ||
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_REVIEWS_PUBLIC_URL) ||
+    'https://reviews.goglite.com';
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const subParams = new URLSearchParams();
+      if (filterBusinessId) subParams.set('businessId', filterBusinessId);
+      if (filterDays) subParams.set('days', filterDays);
+      const subQuery = subParams.toString() ? `?${subParams.toString()}` : '';
+
+      const [stData, bizData, subData] = await Promise.all([
+        apiClient.get('/api/reviews/status'),
+        apiClient.get('/api/reviews/businesses'),
+        apiClient.get(`/api/reviews/submissions${subQuery}`)
+      ]);
+
+      setStatus(stData || null);
+      setBusinesses(Array.isArray(bizData?.businesses) ? bizData.businesses : []);
+      setSubmissions(Array.isArray(subData?.submissions) ? subData.submissions : []);
+    } catch (err) {
+      setLoadError(err?.message || 'No se pudo conectar con el servidor de Goglite Reviews.');
+    } finally {
+      setLoading(false);
+    }
+  }, [filterBusinessId, filterDays]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const loadImportSources = useCallback(async () => {
+    setLoadingSources(true);
+    try {
+      const [leadsRes, cmsRes] = await Promise.allSettled([
+        getCrmLeadsCloud(),
+        apiClient.get('/api/cms/sites')
+      ]);
+      if (leadsRes.status === 'fulfilled' && Array.isArray(leadsRes.value)) {
+        setCrmClients(leadsRes.value);
+      }
+      if (cmsRes.status === 'fulfilled') {
+        const list = Array.isArray(cmsRes.value)
+          ? cmsRes.value
+          : Array.isArray(cmsRes.value?.sites)
+            ? cmsRes.value.sites
+            : [];
+        setCmsSites(list);
+      }
+    } catch {
+      // Silencioso: la importación es opcional
+    } finally {
+      setLoadingSources(false);
+    }
+  }, []);
+
+  const openNewBusinessModal = () => {
+    setFormError('');
+    setEditingForm({ ...EMPTY_FORM, branding: { ...EMPTY_FORM.branding } });
+    if (crmClients.length === 0 && cmsSites.length === 0) {
+      loadImportSources();
+    }
+  };
+
+  const openEditBusinessModal = (biz) => {
+    setFormError('');
+    setEditingForm({
+      ...EMPTY_FORM,
+      ...biz,
+      cmsSlug: biz.cmsSlug || '',
+      crmLeadId: biz.crmLeadId || '',
+      branding: {
+        ...EMPTY_FORM.branding,
+        ...(biz.branding || {})
+      }
+    });
+    if (crmClients.length === 0 && cmsSites.length === 0) {
+      loadImportSources();
+    }
+  };
+
+  const applyImportFromCmsSite = (slug) => {
+    const site = cmsSites.find((s) => s.slug === slug);
+    if (!site || !editingForm) return;
+    const brand = site.contenido?.branding || {};
+    setEditingForm((prev) => ({
+      ...prev,
+      name: brand.nombreMarca || site.nombre || prev.name,
+      slug: prev.id ? prev.slug : slugifyLocal(site.slug || brand.nombreMarca || site.nombre),
+      category: brand.categoriaNegocio || prev.category || 'Servicios profesionales',
+      locale: site.pais === 'DO' ? 'es-DO' : site.pais === 'SV' ? 'es-SV' : prev.locale,
+      notifyEmail: site.cliente?.email || prev.notifyEmail,
+      cmsSlug: site.slug,
+      branding: {
+        ...prev.branding,
+        accentColor: brand.colorPrimario || prev.branding.accentColor
+      }
+    }));
+  };
+
+  const applyImportFromCrmLead = (leadId) => {
+    const lead = crmClients.find((l) => l.id === leadId);
+    if (!lead || !editingForm) return;
+    setEditingForm((prev) => ({
+      ...prev,
+      name: lead.empresa || prev.name,
+      slug: prev.id ? prev.slug : slugifyLocal(lead.empresa),
+      locale: lead.pais === 'DO' ? 'es-DO' : lead.pais === 'SV' ? 'es-SV' : prev.locale,
+      notifyEmail: lead.email || prev.notifyEmail,
+      crmLeadId: lead.id
+    }));
+  };
+
+  const handlePlanChange = (planId) => {
+    const selectedPlan = plans.find((p) => p.id === planId) || FALLBACK_PLANS[0];
+    setEditingForm((prev) => ({
+      ...prev,
+      plan: selectedPlan.id,
+      monthlyAiLimit: selectedPlan.defaultMonthlyAiLimit
+    }));
+  };
+
+  const handleLogoFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 110 * 1024) {
+      setFormError('El logo debe pesar menos de 110 KB (usa PNG o WebP optimizado).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setEditingForm((prev) => ({
+        ...prev,
+        branding: { ...prev.branding, logoUrl: String(reader.result || '') }
+      }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveBusiness = async (e) => {
+    e.preventDefault();
+    if (!editingForm) return;
+    setSaving(true);
+    setFormError('');
+    try {
+      const payload = {
+        name: editingForm.name,
+        slug: editingForm.slug,
+        category: editingForm.category,
+        tone: editingForm.tone,
+        locale: editingForm.locale,
+        googlePlaceId: editingForm.googlePlaceId,
+        googleReviewFallbackUrl: editingForm.googleReviewFallbackUrl,
+        cmsSlug: editingForm.cmsSlug,
+        crmLeadId: editingForm.crmLeadId,
+        aiEnabled: editingForm.aiEnabled,
+        monthlyAiLimit: Number(editingForm.monthlyAiLimit) || 100,
+        plan: editingForm.plan,
+        notifyEmail: editingForm.notifyEmail,
+        isActive: editingForm.isActive,
+        branding: editingForm.branding
+      };
+
+      if (editingForm.id) {
+        await apiClient.put(`/api/reviews/businesses/${encodeURIComponent(editingForm.id)}`, payload);
+      } else {
+        await apiClient.post('/api/reviews/businesses', payload);
+      }
+      setEditingForm(null);
+      await loadAll();
+    } catch (err) {
+      setFormError(err?.message || 'Error guardando el negocio.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteBusiness = async (biz) => {
+    if (!window.confirm(`¿Eliminar "${biz.name}" de Goglite Reviews? Sus enlaces públicos dejarán de funcionar.`)) {
+      return;
+    }
+    try {
+      await apiClient.delete(`/api/reviews/businesses/${encodeURIComponent(biz.id)}`);
+      await loadAll();
+    } catch (err) {
+      alert(err?.message || 'No se pudo eliminar el negocio.');
+    }
+  };
+
+  const metrics = useMemo(() => computeReviewsReportMetrics(submissions), [submissions]);
+  const selectedBusinessName = useMemo(() => {
+    if (!filterBusinessId) return 'Todos los clientes';
+    return businesses.find((b) => b.id === filterBusinessId)?.name || 'Cliente';
+  }, [businesses, filterBusinessId]);
+
+  const totalAiUsed = useMemo(
+    () => businesses.reduce((acc, b) => acc + (Number(b.stats?.aiUsedThisMonth) || 0), 0),
+    [businesses]
+  );
+
+  return (
+    <div className="max-w-7xl mx-auto space-y-6 text-slate-100">
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-[#0f1422] border border-slate-800 rounded-2xl p-5">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-orange-500/15 border border-orange-500/30 text-orange-300 text-[11px] font-semibold">
+            <Sparkles className="w-3.5 h-3.5" />
+            Goglite Reviews · Arquitectura Híbrida Cloud
+          </div>
+          <h1 className="text-xl font-bold text-white tracking-tight">
+            Motor Multi-Cliente de Reseñas IA & Feedback Interno
+          </h1>
+          <p className="text-xs text-slate-400">
+            Administra clientes, planes, cuotas IA y feedback privado desde el CRM. Encuestas públicas servidas en{' '}
+            <a
+              href={publicBaseUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="text-sky-400 hover:underline font-mono"
+            >
+              {publicBaseUrl}
+            </a>
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium ${
+              status?.openRouter?.configured
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+            }`}
+          >
+            {status?.openRouter?.configured ? (
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            ) : (
+              <AlertTriangle className="w-3.5 h-3.5" />
+            )}
+            <span>
+              OpenRouter: {status?.openRouter?.configured ? status.openRouter.defaultModel : 'No configurado'}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={loadAll}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 hover:bg-slate-800 text-xs font-semibold text-slate-200"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Actualizar
+          </button>
+
+          <button
+            type="button"
+            onClick={openNewBusinessModal}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold shadow-lg shadow-orange-950/40"
+          >
+            <Plus className="w-4 h-4" />
+            Nuevo Negocio
+          </button>
+        </div>
+      </div>
+
+      {loadError && (
+        <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-4 text-xs text-rose-200 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+          <span>{loadError}</span>
+        </div>
+      )}
+
+      {/* KPIs Globales */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-[#0f1422] border border-slate-800 rounded-2xl p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Negocios Activos</div>
+          <div className="text-2xl font-bold text-white mt-1">
+            {businesses.filter((b) => b.isActive).length}
+            <span className="text-xs font-normal text-slate-500 ml-1">/ {businesses.length}</span>
+          </div>
+        </div>
+        <div className="bg-[#0f1422] border border-slate-800 rounded-2xl p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Encuestas ({filterDays ? `${filterDays}d` : 'Total'})</div>
+          <div className="text-2xl font-bold text-white mt-1">
+            {metrics.total}
+            {metrics.avgRating !== null && (
+              <span className="text-xs font-semibold text-amber-400 ml-2">{metrics.avgRating} ★</span>
+            )}
+          </div>
+        </div>
+        <div className="bg-[#0f1422] border border-slate-800 rounded-2xl p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Clics a Google Maps</div>
+          <div className="text-2xl font-bold text-emerald-400 mt-1">
+            {metrics.googleClicks}
+            <span className="text-xs font-normal text-slate-400 ml-1.5">({metrics.conversionRate}%)</span>
+          </div>
+        </div>
+        <div className="bg-[#0f1422] border border-slate-800 rounded-2xl p-4">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Borradores IA (Mes)</div>
+          <div className="text-2xl font-bold text-sky-400 mt-1">{totalAiUsed}</div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
+        <button
+          type="button"
+          onClick={() => setTab('businesses')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
+            tab === 'businesses'
+              ? 'bg-orange-600 text-white'
+              : 'bg-slate-900/60 text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+          }`}
+        >
+          <Building2 className="w-4 h-4" />
+          Negocios y Planes ({businesses.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('submissions')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors ${
+            tab === 'submissions'
+              ? 'bg-orange-600 text-white'
+              : 'bg-slate-900/60 text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+          }`}
+        >
+          <MessageSquareLock className="w-4 h-4" />
+          Feedback Interno y Reportes ({submissions.length})
+        </button>
+      </div>
+
+      {/* TAB 1: NEGOCIOS */}
+      {tab === 'businesses' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {loading && businesses.length === 0 ? (
+            <div className="col-span-full py-12 text-center text-xs text-slate-400">
+              Cargando negocios desde Firestore...
+            </div>
+          ) : businesses.length === 0 ? (
+            <div className="col-span-full py-12 text-center bg-[#0f1422] border border-slate-800 rounded-2xl space-y-3">
+              <p className="text-sm text-slate-300">Aún no hay negocios registrados en Goglite Reviews.</p>
+              <button
+                type="button"
+                onClick={openNewBusinessModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-orange-600 text-white text-xs font-semibold"
+              >
+                <Plus className="w-4 h-4" />
+                Crear primer negocio
+              </button>
+            </div>
+          ) : (
+            businesses.map((biz) => {
+              const used = biz.stats?.aiUsedThisMonth || 0;
+              const limit = biz.stats?.monthlyAiLimit || biz.monthlyAiLimit || 100;
+              const pct = Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
+              const publicUrl = `${publicBaseUrl}/${biz.slug}`;
+
+              return (
+                <div
+                  key={biz.id}
+                  className="bg-[#0f1422] border border-slate-800 rounded-2xl p-4 flex flex-col justify-between gap-4 hover:border-slate-700 transition-colors"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {biz.branding?.logoUrl ? (
+                          <img
+                            src={biz.branding.logoUrl}
+                            alt={biz.name}
+                            className="w-9 h-9 rounded-lg object-contain bg-white p-1 shrink-0"
+                          />
+                        ) : (
+                          <div
+                            className="w-9 h-9 rounded-lg flex items-center justify-center text-white font-bold text-xs shrink-0"
+                            style={{ backgroundColor: biz.branding?.accentColor || '#2563eb' }}
+                          >
+                            {biz.name.slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-bold text-white truncate">{biz.name}</h3>
+                          <p className="text-[11px] text-slate-400 font-mono truncate">/{biz.slug}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                          {biz.plan || 'starter'}
+                        </span>
+                        <span
+                          className={`w-2 h-2 rounded-full ${biz.isActive ? 'bg-emerald-400' : 'bg-slate-600'}`}
+                          title={biz.isActive ? 'Activo' : 'Inactivo'}
+                        />
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-400 line-clamp-2">{biz.category || 'Sin categoría'}</p>
+
+                    {biz.cmsSlug && (
+                      <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-[10px] text-emerald-300">
+                        <Globe className="w-3 h-3" />
+                        Vinculado a Portal CMS: <span className="font-mono">{biz.cmsSlug}</span>
+                      </div>
+                    )}
+
+                    {/* Barra de cuota IA */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-400">Cuota IA mensual</span>
+                        <span className="font-mono text-slate-200">
+                          {used} / {limit}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${pct >= 90 ? 'bg-rose-500' : 'bg-sky-500'}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                      <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2">
+                        <div className="text-xs font-bold text-white">{biz.stats?.totalSubmissions || 0}</div>
+                        <div className="text-[10px] text-slate-500">Envíos</div>
+                      </div>
+                      <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2">
+                        <div className="text-xs font-bold text-emerald-400">{biz.stats?.googleClicks || 0}</div>
+                        <div className="text-[10px] text-slate-500">Google</div>
+                      </div>
+                      <div className="rounded-lg bg-slate-900/70 border border-slate-800 p-2">
+                        <div className="text-xs font-bold text-amber-400">{biz.stats?.internalFeedbackCount || 0}</div>
+                        <div className="text-[10px] text-slate-500">Interno</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => setQrBusiness(biz)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white"
+                    >
+                      <QrCode className="w-3.5 h-3.5 text-orange-400" />
+                      QR y Widget
+                    </button>
+
+                    <div className="flex items-center gap-1">
+                      <a
+                        href={publicUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-sky-300 hover:bg-slate-800"
+                        title="Abrir encuesta pública"
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => openEditBusinessModal(biz)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                        title="Editar negocio"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteBusiness(biz)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10"
+                        title="Eliminar negocio"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: FEEDBACK INTERNO Y REPORTES */}
+      {tab === 'submissions' && (
+        <div className="space-y-4">
+          <div className="bg-[#0f1422] border border-slate-800 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={filterBusinessId}
+                onChange={(e) => setFilterBusinessId(e.target.value)}
+                className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200"
+              >
+                <option value="">Todos los negocios</option>
+                {businesses.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                value={filterDays}
+                onChange={(e) => setFilterDays(e.target.value)}
+                className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-200"
+              >
+                <option value="7">Últimos 7 días</option>
+                <option value="30">Últimos 30 días</option>
+                <option value="90">Últimos 90 días</option>
+                <option value="">Todo el histórico</option>
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  exportReviewsReportExcelCsv({
+                    submissions,
+                    businessName: selectedBusinessName,
+                    days: filterDays
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600/20 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-600/30 text-xs font-semibold"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                Excel (CSV)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportReviewsReportMarkdown({
+                    submissions,
+                    businessName: selectedBusinessName,
+                    days: filterDays
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 text-xs font-semibold"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                Markdown
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportReviewsReportPdf({
+                    submissions,
+                    businessName: selectedBusinessName,
+                    days: filterDays
+                  })
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                Reporte PDF
+              </button>
+            </div>
+          </div>
+
+          {submissions.length === 0 ? (
+            <div className="bg-[#0f1422] border border-slate-800 rounded-2xl p-10 text-center text-xs text-slate-400">
+              No hay encuestas registradas para los filtros seleccionados.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {submissions.map((sub) => (
+                <div
+                  key={sub.id}
+                  className="bg-[#0f1422] border border-slate-800 rounded-2xl p-4 space-y-2.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-white">{sub.businessName}</span>
+                      {sub.rating && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[11px] font-bold">
+                          <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                          {sub.rating}/5
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[10px] font-mono">
+                        {sub.source || 'direct'}
+                      </span>
+                      {sub.clickedAction && sub.clickedAction !== 'none' && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 text-[10px] font-semibold">
+                          {sub.clickedAction === 'copy_and_open'
+                            ? 'Copió y abrió Google'
+                            : sub.clickedAction === 'direct_google'
+                              ? 'Fue directo a Google'
+                              : sub.clickedAction}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-slate-500">
+                      {sub.createdAt ? new Date(sub.createdAt).toLocaleString() : ''}
+                    </span>
+                  </div>
+
+                  {sub.internalImprovement && (
+                    <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 text-xs text-amber-100">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400 mb-1">
+                        Feedback Interno Privado (No enviado a Google)
+                      </div>
+                      {sub.internalImprovement}
+                    </div>
+                  )}
+
+                  {sub.generatedReview && (
+                    <div className="rounded-xl bg-slate-900/70 border border-slate-800 p-3 text-xs text-slate-300">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-400 mb-1">
+                        Borrador sugerido por IA ({sub.modelUsed || 'OpenRouter'})
+                      </div>
+                      {sub.generatedReview}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* MODAL CREAR / EDITAR NEGOCIO */}
+      {editingForm && (
+        <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-2xl bg-[#0f1422] border border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+              <h2 className="text-base font-bold text-white">
+                {editingForm.id ? `Editar — ${editingForm.name}` : 'Nuevo Negocio en Goglite Reviews'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingForm(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveBusiness} className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+              {/* Importador desde CRM / CMS */}
+              <div className="rounded-xl bg-slate-900/80 border border-slate-800 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-sky-300 inline-flex items-center gap-1.5">
+                    <Import className="w-3.5 h-3.5" />
+                    Importar datos desde Cliente CRM / Headless CMS
+                  </span>
+                  {loadingSources && <span className="text-[11px] text-slate-500">Cargando clientes...</span>}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    defaultValue=""
+                    onChange={(e) => applyImportFromCmsSite(e.target.value)}
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                  >
+                    <option value="">Importar desde Sitio CMS ({cmsSites.length})...</option>
+                    {cmsSites.map((s) => (
+                      <option key={s.slug} value={s.slug}>
+                        {s.nombre || s.slug} (/{s.slug})
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    defaultValue=""
+                    onChange={(e) => applyImportFromCrmLead(e.target.value)}
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
+                  >
+                    <option value="">Importar desde Lead CRM ({crmClients.length})...</option>
+                    {crmClients.map((l) => (
+                      <option key={l.id} value={l.id}>
+                        {l.empresa || l.contacto} {l.etapa ? `(${l.etapa})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {formError && (
+                <div className="rounded-lg bg-rose-500/15 border border-rose-500/30 p-3 text-xs text-rose-200">
+                  {formError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Nombre del negocio *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingForm.name}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setEditingForm((prev) => ({
+                        ...prev,
+                        name: val,
+                        slug: prev.id ? prev.slug : slugifyLocal(val)
+                      }));
+                    }}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Slug público *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editingForm.slug}
+                    onChange={(e) => setEditingForm((prev) => ({ ...prev, slug: slugifyLocal(e.target.value) }))}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Rubro / Categoría</label>
+                  <input
+                    type="text"
+                    value={editingForm.category}
+                    onChange={(e) => setEditingForm((prev) => ({ ...prev, category: e.target.value }))}
+                    placeholder="Ej. Clínica dental, Transporte turístico..."
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Idioma / Región</label>
+                  <select
+                    value={editingForm.locale}
+                    onChange={(e) => setEditingForm((prev) => ({ ...prev, locale: e.target.value }))}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                  >
+                    <option value="es-DO">Español (República Dominicana)</option>
+                    <option value="es-SV">Español (El Salvador)</option>
+                    <option value="es-419">Español (Latinoamérica)</option>
+                    <option value="en">Inglés (English)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  Google Place ID (ChIJ...) o enlace directo de reseña (g.page/r/.../review)
+                </label>
+                <input
+                  type="text"
+                  value={editingForm.googlePlaceId}
+                  onChange={(e) => setEditingForm((prev) => ({ ...prev, googlePlaceId: e.target.value }))}
+                  placeholder="ChIJ... o https://g.page/r/.../review"
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-white"
+                />
+              </div>
+
+              {/* Plan y Cuota */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Plan</label>
+                  <select
+                    value={editingForm.plan}
+                    onChange={(e) => handlePlanChange(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                  >
+                    {plans.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({p.defaultMonthlyAiLimit} IA/mes)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Límite IA mensual</label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={50000}
+                    value={editingForm.monthlyAiLimit}
+                    onChange={(e) =>
+                      setEditingForm((prev) => ({ ...prev, monthlyAiLimit: Number(e.target.value) || 100 }))
+                    }
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Slug Portal CMS (opcional)</label>
+                  <input
+                    type="text"
+                    value={editingForm.cmsSlug}
+                    onChange={(e) => setEditingForm((prev) => ({ ...prev, cmsSlug: slugifyLocal(e.target.value) }))}
+                    placeholder="Para mostrar en /cms-cliente/:slug"
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-white"
+                  />
+                </div>
+              </div>
+
+              {/* Branding */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Color Primario</label>
+                  <input
+                    type="color"
+                    value={editingForm.branding.primaryColor}
+                    onChange={(e) =>
+                      setEditingForm((prev) => ({
+                        ...prev,
+                        branding: { ...prev.branding, primaryColor: e.target.value }
+                      }))
+                    }
+                    className="w-full h-9 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Color Acento</label>
+                  <input
+                    type="color"
+                    value={editingForm.branding.accentColor}
+                    onChange={(e) =>
+                      setEditingForm((prev) => ({
+                        ...prev,
+                        branding: { ...prev.branding, accentColor: e.target.value }
+                      }))
+                    }
+                    className="w-full h-9 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">Logo (PNG/WebP &lt;110KB)</label>
+                  <label className="inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 text-xs text-slate-200 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    {editingForm.branding.logoUrl ? 'Cambiar logo' : 'Subir logo'}
+                    <input type="file" accept="image/*" onChange={handleLogoFileChange} className="hidden" />
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 pt-1">
+                <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingForm.aiEnabled}
+                    onChange={(e) => setEditingForm((prev) => ({ ...prev, aiEnabled: e.target.checked }))}
+                    className="rounded border-slate-600"
+                  />
+                  Generación de borrador IA activa
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingForm.isActive}
+                    onChange={(e) => setEditingForm((prev) => ({ ...prev, isActive: e.target.checked }))}
+                    className="rounded border-slate-600"
+                  />
+                  Negocio activo (encuesta pública habilitada)
+                </label>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setEditingForm(null)}
+                  className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-slate-300 hover:bg-slate-800"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {saving ? 'Guardando...' : editingForm.id ? 'Guardar Cambios' : 'Crear Negocio'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {qrBusiness && (
+        <ReviewsQrStudioModal
+          business={qrBusiness}
+          publicBaseUrl={publicBaseUrl}
+          onClose={() => setQrBusiness(null)}
+        />
+      )}
+    </div>
+  );
+}

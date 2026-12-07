@@ -44,6 +44,7 @@ import {
   subscribeCmsSiteCloud,
   getProyectosCloud
 } from '../services/firestoreSyncService';
+import ClientReviewsPanel from './portal/ClientReviewsPanel';
 
 const AGENCY_BLOCKED_EMAILS = ['sitesgoglite@gmail.com', 'info@goglite.com'];
 
@@ -1295,8 +1296,8 @@ INSTRUCCIONES CLAVE:
               </div>
             </div>
 
-            {/* Navegación de las 3 Funciones Exclusivas del Cliente */}
-            <div className="grid grid-cols-3 gap-2 bg-[#0d121d] p-1.5 rounded-2xl border border-slate-800">
+            {/* Navegación de las 4 Funciones Exclusivas del Cliente */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-[#0d121d] p-1.5 rounded-2xl border border-slate-800">
               <button
                 type="button"
                 onClick={() => setActiveTab('editor')}
@@ -1334,6 +1335,19 @@ INSTRUCCIONES CLAVE:
               >
                 <BarChart3 className="w-4 h-4 shrink-0" />
                 <span className="text-[11px] sm:text-xs text-center">3. Métricas Google Site Kit</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('reviews')}
+                className={`py-2.5 px-2 sm:px-4 rounded-xl text-xs font-bold flex flex-col sm:flex-row items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  activeTab === 'reviews'
+                    ? 'bg-orange-600 text-white shadow-lg shadow-orange-950/50'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
+                }`}
+              >
+                <Sparkles className="w-4 h-4 shrink-0" />
+                <span className="text-[11px] sm:text-xs text-center">4. Encuestas &amp; QR IA</span>
               </button>
             </div>
 
@@ -1847,6 +1861,11 @@ INSTRUCCIONES CLAVE:
                   </div>
                 )}
               </div>
+            )}
+
+            {/* PESTAÑA 4: GOGLITE REVIEWS — ENCUESTAS QR & FEEDBACK INTERNO */}
+            {activeTab === 'reviews' && (
+              <ClientReviewsPanel siteSlug={token} businessName={empresaNombre} />
             )}
           </div>
         )}

@@ -304,6 +304,53 @@ rules_version = '2';
 //   - createdBy: string (opcional, máx 128 caracteres, inmutable tras creación)
 //   - updatedBy: string (opcional, máx 128 caracteres)
 //
+// Collection: review_businesses
+// Document ID: {businessId} (ej: 'biz_goglite', 'biz_a1b2c3d4e5f6')
+// Fields:
+//   - id: string (opcional, 1-128 caracteres, coincide con {businessId} si existe, inmutable)
+//   - slug: string (obligatorio, 1-100 caracteres)
+//   - name: string (obligatorio, 1-200 caracteres)
+//   - category: string (opcional, máx 250 caracteres)
+//   - tone: string (opcional, máx 200 caracteres)
+//   - locale: string (opcional, máx 20 caracteres)
+//   - googlePlaceId: string (opcional, máx 300 caracteres)
+//   - googleReviewFallbackUrl: string (opcional, máx 500 caracteres)
+//   - cmsSlug: string (opcional, máx 100 caracteres)
+//   - crmLeadId: string (opcional, máx 128 caracteres)
+//   - branding: map (opcional, máx 10 claves) - primaryColor, accentColor, logoUrl (máx 160000), ogImageUrl (máx 500)
+//   - questions: list (opcional, máx 20 elementos)
+//   - aiEnabled: bool (opcional)
+//   - monthlyAiLimit: number (opcional, >= 0 y <= 500000)
+//   - usageByMonth: map (opcional, máx 120 claves)
+//   - notifyEmail: string (opcional, máx 255 caracteres, formato email válido si no está vacío)
+//   - plan: string (opcional, en ['starter', 'pro', 'agency'])
+//   - isActive: bool (opcional)
+//   - createdAt: string | timestamp (opcional, máx 50 caracteres si string, inmutable tras creación)
+//   - updatedAt: string | timestamp (opcional, máx 50 caracteres si string)
+//   - createdBy: string (opcional, máx 128 caracteres, inmutable tras creación)
+//   - updatedBy: string (opcional, máx 128 caracteres)
+//
+// Collection: review_submissions
+// Document ID: {submissionId} (ej: 'sub_a1b2c3d4e5f6')
+// Fields:
+//   - id: string (opcional, 1-128 caracteres, coincide con {submissionId} si existe, inmutable)
+//   - businessId: string (obligatorio, 1-128 caracteres, inmutable)
+//   - businessSlug: string (obligatorio, 1-100 caracteres)
+//   - businessName: string (obligatorio, 1-200 caracteres)
+//   - rating: int | null (opcional, entero entre 1 y 5 o null)
+//   - publicAnswers: map (opcional, máx 30 claves)
+//   - internalImprovement: string (opcional, máx 2000 caracteres)
+//   - generatedReview: string (opcional, máx 3000 caracteres)
+//   - draftSkippedReason: string | null (opcional, máx 200 caracteres)
+//   - modelUsed: string | null (opcional, máx 100 caracteres)
+//   - source: string (opcional, máx 100 caracteres)
+//   - clickedAction: string (opcional, en ['none', 'copy_and_open', 'direct_google', 'regenerated'])
+//   - createdAt: string | timestamp (opcional, máx 50 caracteres si string, inmutable tras creación)
+//   - actionUpdatedAt: string | timestamp | null (opcional, máx 50 caracteres si string)
+//   - updatedAt: string | timestamp (opcional, máx 50 caracteres si string)
+//   - createdBy: string (opcional, máx 128 caracteres, inmutable tras creación)
+//   - updatedBy: string (opcional, máx 128 caracteres)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -867,6 +914,97 @@ service cloud.firestore {
     }
 
     // ===============================================================
+    // Domain Validators: Goglite Reviews (Negocios y Submissions)
+    // ===============================================================
+
+    // Validación de sub-estructura de branding de Goglite Reviews
+    function isValidReviewBranding(branding) {
+      return branding is map &&
+        branding.size() <= 10 &&
+        (!('primaryColor' in branding) || (branding.primaryColor is string && branding.primaryColor.size() <= 50)) &&
+        (!('accentColor' in branding) || (branding.accentColor is string && branding.accentColor.size() <= 50)) &&
+        (!('logoUrl' in branding) || (branding.logoUrl is string && branding.logoUrl.size() <= 160000)) &&
+        (!('ogImageUrl' in branding) || (branding.ogImageUrl is string && branding.ogImageUrl.size() <= 500));
+    }
+
+    // Validador de negocio en Goglite Reviews (Validator Function Pattern)
+    function isValidReviewBusiness(data, businessId) {
+      return hasRequiredFields(['slug', 'name']) &&
+        data.keys().hasOnly([
+          'id', 'slug', 'name', 'category', 'tone', 'locale',
+          'googlePlaceId', 'googleReviewFallbackUrl', 'cmsSlug', 'crmLeadId',
+          'branding', 'questions', 'aiEnabled', 'monthlyAiLimit', 'usageByMonth',
+          'notifyEmail', 'plan', 'isActive', 'createdAt', 'updatedAt',
+          'createdBy', 'updatedBy'
+        ]) &&
+        (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id == businessId)) &&
+        data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 100 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        (!('category' in data) || (data.category is string && data.category.size() <= 250)) &&
+        (!('tone' in data) || (data.tone is string && data.tone.size() <= 200)) &&
+        (!('locale' in data) || (data.locale is string && data.locale.size() <= 20)) &&
+        (!('googlePlaceId' in data) || (data.googlePlaceId is string && data.googlePlaceId.size() <= 300)) &&
+        (!('googleReviewFallbackUrl' in data) || (data.googleReviewFallbackUrl is string && data.googleReviewFallbackUrl.size() <= 500)) &&
+        (!('cmsSlug' in data) || (data.cmsSlug is string && data.cmsSlug.size() <= 100)) &&
+        (!('crmLeadId' in data) || (data.crmLeadId is string && data.crmLeadId.size() <= 128)) &&
+        (!('branding' in data) || isValidReviewBranding(data.branding)) &&
+        (!('questions' in data) || (data.questions is list && data.questions.size() <= 20)) &&
+        (!('aiEnabled' in data) || data.aiEnabled is bool) &&
+        (!('monthlyAiLimit' in data) || (isNumeric(data.monthlyAiLimit) && data.monthlyAiLimit >= 0 && data.monthlyAiLimit <= 500000)) &&
+        (!('usageByMonth' in data) || (data.usageByMonth is map && data.usageByMonth.size() <= 120)) &&
+        (!('notifyEmail' in data) || (data.notifyEmail is string && data.notifyEmail.size() <= 255 && (data.notifyEmail.size() == 0 || isValidEmail(data.notifyEmail)))) &&
+        (!('plan' in data) || data.plan in ['starter', 'pro', 'agency']) &&
+        (!('isActive' in data) || data.isActive is bool) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 50) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50) || data.updatedAt is timestamp) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    // Inmutabilidad de negocio en Goglite Reviews
+    function isImmutableReviewBusinessPreserved() {
+      return (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        (!('createdBy' in resource.data) || request.resource.data.createdBy == resource.data.createdBy);
+    }
+
+    // Validador de submission de reseña en Goglite Reviews (Validator Function Pattern)
+    function isValidReviewSubmission(data, submissionId) {
+      return hasRequiredFields(['businessId', 'businessSlug', 'businessName']) &&
+        data.keys().hasOnly([
+          'id', 'businessId', 'businessSlug', 'businessName', 'rating',
+          'publicAnswers', 'internalImprovement', 'generatedReview',
+          'draftSkippedReason', 'modelUsed', 'source', 'clickedAction',
+          'createdAt', 'actionUpdatedAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ]) &&
+        (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id == submissionId)) &&
+        data.businessId is string && data.businessId.size() >= 1 && data.businessId.size() <= 128 &&
+        data.businessSlug is string && data.businessSlug.size() >= 1 && data.businessSlug.size() <= 100 &&
+        data.businessName is string && data.businessName.size() >= 1 && data.businessName.size() <= 200 &&
+        (!('rating' in data) || data.rating == null || (data.rating is int && data.rating >= 1 && data.rating <= 5)) &&
+        (!('publicAnswers' in data) || (data.publicAnswers is map && data.publicAnswers.size() <= 30)) &&
+        (!('internalImprovement' in data) || (data.internalImprovement is string && data.internalImprovement.size() <= 2000)) &&
+        (!('generatedReview' in data) || (data.generatedReview is string && data.generatedReview.size() <= 3000)) &&
+        (!('draftSkippedReason' in data) || data.draftSkippedReason == null || (data.draftSkippedReason is string && data.draftSkippedReason.size() <= 200)) &&
+        (!('modelUsed' in data) || data.modelUsed == null || (data.modelUsed is string && data.modelUsed.size() <= 100)) &&
+        (!('source' in data) || (data.source is string && data.source.size() <= 100)) &&
+        (!('clickedAction' in data) || data.clickedAction in ['none', 'copy_and_open', 'direct_google', 'regenerated']) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 50) || data.createdAt is timestamp) &&
+        (!('actionUpdatedAt' in data) || data.actionUpdatedAt == null || (data.actionUpdatedAt is string && data.actionUpdatedAt.size() <= 50) || data.actionUpdatedAt is timestamp) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50) || data.updatedAt is timestamp) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    // Inmutabilidad de submission de reseña en Goglite Reviews
+    function isImmutableReviewSubmissionPreserved() {
+      return (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
+        request.resource.data.businessId == resource.data.businessId &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        (!('createdBy' in resource.data) || request.resource.data.createdBy == resource.data.createdBy);
+    }
+
+    // ===============================================================
     // Collection Rules
     // ===============================================================
 
@@ -1116,6 +1254,38 @@ service cloud.firestore {
       allow update: if isStaff() &&
                     isValidWorkTemplate(request.resource.data, templateId) &&
                     isImmutableWorkTemplatePreserved();
+
+      // 3. Eliminación: Restringido a administradores
+      allow delete: if isAdmin();
+    }
+
+    // Colección: Negocios configurados en el módulo Goglite Reviews
+    match /review_businesses/{businessId} {
+      // 1. Lectura: Staff de la agencia o usuarios autenticados (ej. ClientCmsPortal)
+      allow read: if isStaff() || isAuthenticated();
+
+      // 2. Creación y actualización: Restringido a staff con validación de esquema e inmutabilidad
+      allow create: if isStaff() && isValidReviewBusiness(request.resource.data, businessId);
+
+      allow update: if isStaff() &&
+                    isValidReviewBusiness(request.resource.data, businessId) &&
+                    isImmutableReviewBusinessPreserved();
+
+      // 3. Eliminación: Restringido a administradores
+      allow delete: if isAdmin();
+    }
+
+    // Colección: Submissions y feedback de reseñas del módulo Goglite Reviews
+    match /review_submissions/{submissionId} {
+      // 1. Lectura: Staff de la agencia o usuarios autenticados (ej. ClientCmsPortal)
+      allow read: if isStaff() || isAuthenticated();
+
+      // 2. Creación y actualización: Restringido a staff con validación de esquema e inmutabilidad
+      allow create: if isStaff() && isValidReviewSubmission(request.resource.data, submissionId);
+
+      allow update: if isStaff() &&
+                    isValidReviewSubmission(request.resource.data, submissionId) &&
+                    isImmutableReviewSubmissionPreserved();
 
       // 3. Eliminación: Restringido a administradores
       allow delete: if isAdmin();
