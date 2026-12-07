@@ -1302,7 +1302,7 @@ export default function App() {
                 }}
               />
             ) : activeModule === 'goglite_reviews' ? (
-              <GogliteReviewsModule />
+              <GogliteReviewsModule agencySettings={agencySettings} />
             ) : activeModule === 'playbooks_manual' ? (
               <PlaybooksReglasModule currentUser={currentUser} />
             ) : activeModule === 'gestion_rentabilidad' ? (

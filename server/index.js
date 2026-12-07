@@ -175,6 +175,7 @@ const ALLOWED_ORIGINS = [
   'https://goglite-agency.firebaseapp.com',
   'https://goglite-agency.vercel.app',
   'https://agencia.goglite.com',
+  'https://review.goglite.com',
   'https://reviews.goglite.com',
   'https://opina.goglite.com',
   'http://localhost:5173',
@@ -2744,7 +2745,7 @@ app.get('/api/public/reviews/status', (_req, res) => {
   const orStatus = getReviewsOpenRouterStatus();
   return res.json({
     ok: true,
-    publicBaseUrl: (process.env.REVIEWS_PUBLIC_BASE_URL || 'https://goglite-reviews.vercel.app').trim().replace(/\/+$/, ''),
+    publicBaseUrl: (process.env.REVIEWS_PUBLIC_BASE_URL || 'https://review.goglite.com').trim().replace(/\/+$/, ''),
     openRouter: {
       configured: orStatus.configured,
       defaultModel: orStatus.defaultModel,
@@ -2891,7 +2892,7 @@ app.post('/api/public/reviews/:submissionId/track', async (req, res) => {
 app.get('/api/reviews/status', (_req, res) => {
   res.json({
     ok: true,
-    publicBaseUrl: (process.env.REVIEWS_PUBLIC_BASE_URL || 'https://reviews.goglite.com').trim().replace(/\/+$/, ''),
+    publicBaseUrl: (process.env.REVIEWS_PUBLIC_BASE_URL || 'https://review.goglite.com').trim().replace(/\/+$/, ''),
     openRouter: getReviewsOpenRouterStatus(),
     plans: Object.values(REVIEWS_PLAN_CATALOG)
   });

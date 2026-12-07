@@ -31,7 +31,7 @@ export default function ClientReviewsPanel({ siteSlug, businessName }) {
 
   const publicBaseUrl = (
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_REVIEWS_PUBLIC_URL) ||
-    'https://reviews.goglite.com'
+    'https://review.goglite.com'
   ).replace(/\/+$/, '');
 
   const loadData = async () => {

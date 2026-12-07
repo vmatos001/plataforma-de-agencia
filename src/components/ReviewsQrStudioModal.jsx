@@ -15,7 +15,7 @@ export default function ReviewsQrStudioModal({ business, publicBaseUrl, onClose 
   const [copiedKey, setCopiedKey] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
 
-  const base = (publicBaseUrl || 'https://reviews.goglite.com').replace(/\/+$/, '');
+  const base = (publicBaseUrl || 'https://review.goglite.com').replace(/\/+$/, '');
   const qrUrl = `${base}/${business.slug}?src=qr`;
   const qrGeneratorUrl = `https://qr.goglite.com/?url=${encodeURIComponent(qrUrl)}`;
   const whatsappUrl = `${base}/${business.slug}?src=whatsapp`;

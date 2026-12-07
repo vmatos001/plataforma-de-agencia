@@ -21,6 +21,7 @@ import {
   Globe
 } from 'lucide-react';
 import { apiClient } from '../services/apiClient';
+import { DEFAULT_AGENCY_BRANDING } from '../constants/defaultAgencyBranding';
 import {
   getCrmLeadsCloud,
   getReviewBusinessesCloud,
@@ -148,7 +149,7 @@ function slugifyLocal(raw = '') {
     .slice(0, 60);
 }
 
-export default function GogliteReviewsModule() {
+export default function GogliteReviewsModule({ agencySettings = null }) {
   const [tab, setTab] = useState('businesses');
   const [status, setStatus] = useState(null);
   const [businesses, setBusinesses] = useState([]);
@@ -168,11 +169,12 @@ export default function GogliteReviewsModule() {
   const [cmsSites, setCmsSites] = useState([]);
   const [loadingSources, setLoadingSources] = useState(false);
 
+  const agencyLogoUrl = agencySettings?.logoUrl || DEFAULT_AGENCY_BRANDING.logoUrl || '';
   const plans = status?.plans?.length ? status.plans : FALLBACK_PLANS;
   const publicBaseUrl =
     status?.publicBaseUrl ||
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_REVIEWS_PUBLIC_URL) ||
-    'https://goglite-reviews.vercel.app';
+    'https://review.goglite.com';
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -229,14 +231,33 @@ export default function GogliteReviewsModule() {
         loadedSubmissions = cloudSubs;
       }
 
-      setBusinesses(loadedBusinesses || []);
+      // Auto-sincronizar logo oficial de la agencia en la ficha de Goglite si aún no tiene logo
+      const normalizedBusinesses = (loadedBusinesses || []).map((b) => {
+        if ((b.id === 'biz_goglite' || b.slug === 'goglite') && !b.branding?.logoUrl && agencyLogoUrl) {
+          const withLogo = {
+            ...b,
+            branding: {
+              ...(b.branding || {}),
+              logoUrl: agencyLogoUrl
+            }
+          };
+          apiJson('put', `/api/reviews/businesses/${encodeURIComponent(b.id)}`, {
+            branding: withLogo.branding
+          }).catch(() => {});
+          saveReviewBusinessCloud(stripDerivedForFirestore(withLogo)).catch(() => {});
+          return withLogo;
+        }
+        return b;
+      });
+
+      setBusinesses(normalizedBusinesses);
       setSubmissions(loadedSubmissions || []);
     } catch (err) {
       setLoadError(err?.message || 'No se pudo conectar con el servidor de Goglite Reviews.');
     } finally {
       setLoading(false);
     }
-  }, [filterBusinessId, filterDays]);
+  }, [filterBusinessId, filterDays, agencyLogoUrl]);
 
   useEffect(() => {
     loadAll();
@@ -296,6 +317,13 @@ export default function GogliteReviewsModule() {
     const site = cmsSites.find((s) => s.slug === slug);
     if (!site || !editingForm) return;
     const brand = site.contenido?.branding || {};
+    const detectedLogo =
+      brand.logoUrl ||
+      brand.logo ||
+      site.branding?.logoUrl ||
+      site.logoUrl ||
+      (site.slug === 'goglite' ? agencyLogoUrl : '') ||
+      '';
     setEditingForm((prev) => ({
       ...prev,
       name: brand.nombreMarca || site.nombre || prev.name,
@@ -306,7 +334,8 @@ export default function GogliteReviewsModule() {
       cmsSlug: site.slug,
       branding: {
         ...prev.branding,
-        accentColor: brand.colorPrimario || prev.branding.accentColor
+        accentColor: brand.colorPrimario || prev.branding.accentColor,
+        logoUrl: detectedLogo || prev.branding.logoUrl
       }
     }));
   };
@@ -314,13 +343,22 @@ export default function GogliteReviewsModule() {
   const applyImportFromCrmLead = (leadId) => {
     const lead = crmClients.find((l) => l.id === leadId);
     if (!lead || !editingForm) return;
+    const detectedLogo =
+      lead.portalConfig?.logoUrl ||
+      lead.portalConfig?.clientLogoUrl ||
+      lead.logoUrl ||
+      '';
     setEditingForm((prev) => ({
       ...prev,
       name: lead.empresa || prev.name,
       slug: prev.id ? prev.slug : slugifyLocal(lead.empresa),
       locale: lead.pais === 'DO' ? 'es-DO' : lead.pais === 'SV' ? 'es-SV' : prev.locale,
       notifyEmail: lead.email || prev.notifyEmail,
-      crmLeadId: lead.id
+      crmLeadId: lead.id,
+      branding: {
+        ...prev.branding,
+        logoUrl: detectedLogo || prev.branding.logoUrl
+      }
     }));
   };
 
@@ -1024,42 +1062,116 @@ export default function GogliteReviewsModule() {
               </div>
 
               {/* Branding */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Color Primario</label>
-                  <input
-                    type="color"
-                    value={editingForm.branding.primaryColor}
-                    onChange={(e) =>
-                      setEditingForm((prev) => ({
-                        ...prev,
-                        branding: { ...prev.branding, primaryColor: e.target.value }
-                      }))
-                    }
-                    className="w-full h-9 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"
-                  />
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">Color Primario</label>
+                    <input
+                      type="color"
+                      value={editingForm.branding.primaryColor}
+                      onChange={(e) =>
+                        setEditingForm((prev) => ({
+                          ...prev,
+                          branding: { ...prev.branding, primaryColor: e.target.value }
+                        }))
+                      }
+                      className="w-full h-9 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">Color Acento</label>
+                    <input
+                      type="color"
+                      value={editingForm.branding.accentColor}
+                      onChange={(e) =>
+                        setEditingForm((prev) => ({
+                          ...prev,
+                          branding: { ...prev.branding, accentColor: e.target.value }
+                        }))
+                      }
+                      className="w-full h-9 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 mb-1">Subir archivo (&lt;110KB)</label>
+                    <label className="inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 text-xs text-slate-200 cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      {editingForm.branding.logoUrl ? 'Cambiar archivo' : 'Subir logo'}
+                      <input type="file" accept="image/*" onChange={handleLogoFileChange} className="hidden" />
+                    </label>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Color Acento</label>
-                  <input
-                    type="color"
-                    value={editingForm.branding.accentColor}
-                    onChange={(e) =>
-                      setEditingForm((prev) => ({
-                        ...prev,
-                        branding: { ...prev.branding, accentColor: e.target.value }
-                      }))
-                    }
-                    className="w-full h-9 rounded-lg bg-slate-900 border border-slate-700 cursor-pointer"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">Logo (PNG/WebP &lt;110KB)</label>
-                  <label className="inline-flex items-center justify-center gap-1.5 w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 hover:bg-slate-800 text-xs text-slate-200 cursor-pointer">
-                    <Upload className="w-3.5 h-3.5" />
-                    {editingForm.branding.logoUrl ? 'Cambiar logo' : 'Subir logo'}
-                    <input type="file" accept="image/*" onChange={handleLogoFileChange} className="hidden" />
-                  </label>
+
+                {/* URL directa del logo + vista previa */}
+                <div className="rounded-xl bg-slate-900/70 border border-slate-800 p-3 flex flex-col sm:flex-row sm:items-center gap-3">
+                  {editingForm.branding.logoUrl ? (
+                    <img
+                      src={editingForm.branding.logoUrl}
+                      alt="Vista previa logo"
+                      className="w-12 h-12 rounded-lg object-contain bg-white p-1 border border-slate-700 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-12 h-12 rounded-lg bg-slate-800 border border-slate-700 flex items-center justify-center text-[10px] text-slate-500 shrink-0">
+                      Sin logo
+                    </div>
+                  )}
+                  <div className="flex-1 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-semibold text-slate-300">
+                        URL del logo (o sincronizado automáticamente desde CMS/CRM)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        {agencyLogoUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingForm((prev) => ({
+                                ...prev,
+                                branding: { ...prev.branding, logoUrl: agencyLogoUrl }
+                              }))
+                            }
+                            className="text-[10px] font-semibold text-sky-400 hover:text-sky-300"
+                          >
+                            Usar logo agencia
+                          </button>
+                        )}
+                        {editingForm.branding.logoUrl && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingForm((prev) => ({
+                                ...prev,
+                                branding: { ...prev.branding, logoUrl: '' }
+                              }))
+                            }
+                            className="text-[10px] font-semibold text-rose-400 hover:text-rose-300"
+                          >
+                            Quitar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={
+                        editingForm.branding.logoUrl?.startsWith('data:image/')
+                          ? ''
+                          : editingForm.branding.logoUrl || ''
+                      }
+                      onChange={(e) =>
+                        setEditingForm((prev) => ({
+                          ...prev,
+                          branding: { ...prev.branding, logoUrl: e.target.value.trim() }
+                        }))
+                      }
+                      placeholder={
+                        editingForm.branding.logoUrl?.startsWith('data:image/')
+                          ? 'Logo incrustado cargado (pega aquí una URL https:// si prefieres reemplazarlo)'
+                          : 'https://tu-cliente.com/logo.png'
+                      }
+                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-200"
+                    />
+                  </div>
                 </div>
               </div>
 
