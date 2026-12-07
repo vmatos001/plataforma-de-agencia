@@ -225,6 +225,7 @@ app.use((req, res, next) => {
     (cleanPath === '/cms.js' || /^\/api\/cms\/content\/[^/]+$/.test(cleanPath));
 
   const isPublicReviewsEndpoint =
+    cleanPath === '/api/public/reviews/status' ||
     /^\/api\/public\/reviews\/businesses\/[^/]+$/.test(cleanPath) ||
     cleanPath === '/api/public/reviews/generate' ||
     /^\/api\/public\/reviews\/[^/]+\/track$/.test(cleanPath);
@@ -275,6 +276,7 @@ const PUBLIC_GET_ROUTES = [
   /^\/api\/portal\/[^/]+$/,
   /^\/api\/cms\/content\/[^/]+$/,
   /^\/api\/webhooks\/meta-whatsapp$/,
+  /^\/api\/public\/reviews\/status$/,
   /^\/api\/public\/reviews\/businesses\/[^/]+$/
 ];
 
@@ -2738,6 +2740,20 @@ function checkReviewsIpRateLimit(ip) {
 }
 
 // --- RUTAS PÚBLICAS DE ENCUESTA (consumidas por reviews.goglite.com y widget.js) ---
+app.get('/api/public/reviews/status', (_req, res) => {
+  const orStatus = getReviewsOpenRouterStatus();
+  return res.json({
+    ok: true,
+    publicBaseUrl: (process.env.REVIEWS_PUBLIC_BASE_URL || 'https://goglite-reviews.vercel.app').trim().replace(/\/+$/, ''),
+    openRouter: {
+      configured: orStatus.configured,
+      defaultModel: orStatus.defaultModel,
+      models: orStatus.models
+    },
+    plans: Object.values(REVIEWS_PLAN_CATALOG)
+  });
+});
+
 app.get('/api/public/reviews/businesses/:slug', async (req, res) => {
   try {
     const business = await getReviewBusinessBySlugAsync(req.params.slug);

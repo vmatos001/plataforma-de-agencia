@@ -1789,3 +1789,72 @@ export async function getReviewSubmissionsByBusinessCloud(businessId, days = 30)
     return [];
   }
 }
+
+export async function getReviewBusinessesCloud() {
+  try {
+    await ensureAuth();
+    const snap = await getDocs(collection(db, 'review_businesses'));
+    const rows = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data();
+      if (data && data.id) rows.push(data);
+    });
+    return rows;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error listando review_businesses:', err);
+    return [];
+  }
+}
+
+export async function saveReviewBusinessCloud(business) {
+  if (!business?.id) return false;
+  try {
+    await ensureAuth();
+    await setDoc(doc(db, 'review_businesses', String(business.id)), sanitizeForFirestore(business), {
+      merge: true
+    });
+    return true;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error guardando review_business:', business.id, err);
+    return false;
+  }
+}
+
+export async function deleteReviewBusinessCloud(id) {
+  if (!id) return false;
+  try {
+    await ensureAuth();
+    await deleteDoc(doc(db, 'review_businesses', String(id)));
+    return true;
+  } catch (err) {
+    console.warn('[FirestoreSync] Error eliminando review_business:', id, err);
+    return false;
+  }
+}
+
+export async function getAllReviewSubmissionsCloud(businessId = '', days = '') {
+  try {
+    await ensureAuth();
+    const colRef = collection(db, 'review_submissions');
+    const q = businessId ? query(colRef, where('businessId', '==', String(businessId))) : colRef;
+    const snap = await getDocs(q);
+    let rows = [];
+    snap.forEach((docSnap) => {
+      const data = docSnap.data();
+      if (data && data.id) rows.push(data);
+    });
+    rows.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+    const parsedDays = Number(days);
+    if (Number.isFinite(parsedDays) && parsedDays > 0) {
+      const cutoff = Date.now() - parsedDays * 24 * 60 * 60 * 1000;
+      rows = rows.filter((s) => {
+        const ts = s.createdAt ? new Date(s.createdAt).getTime() : NaN;
+        return !Number.isNaN(ts) && ts >= cutoff;
+      });
+    }
+    return rows.slice(0, 500);
+  } catch (err) {
+    console.warn('[FirestoreSync] Error consultando review_submissions:', err);
+    return [];
+  }
+}

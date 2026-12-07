@@ -2,15 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { db, ensureAuth } from '../../src/services/firebase.js';
-import { collection, doc, getDoc, getDocs, setDoc, deleteDoc, query, where } from 'firebase/firestore';
+import { pool } from './db.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const DEFAULT_STORE_PATH = path.resolve(__dirname, '../data/reviews_store.json');
-
-export const REVIEWS_BUSINESSES_COLLECTION = 'review_businesses';
-export const REVIEWS_SUBMISSIONS_COLLECTION = 'review_submissions';
 
 export const PLAN_CATALOG = {
   starter: {
@@ -120,60 +116,49 @@ export function buildGoogleReviewUrl(placeIdOrUrl = '', fallbackUrl = '') {
   return '';
 }
 
-function sanitizeFirestoreObj(obj) {
-  if (obj === null || obj === undefined) return null;
-  if (typeof obj !== 'object') return obj;
-  if (obj instanceof Date) return obj.toISOString();
-  if (Array.isArray(obj)) return obj.map(sanitizeFirestoreObj).filter((x) => x !== undefined);
-  const clean = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined && typeof v !== 'function') {
-      clean[k] = sanitizeFirestoreObj(v);
-    }
-  }
-  return clean;
+export function createGogliteSeedBusiness() {
+  const nowIso = new Date().toISOString();
+  return {
+    id: 'biz_goglite',
+    slug: 'goglite',
+    name: 'Goglite',
+    category: 'Agencia de diseño web, automatización e inteligencia artificial',
+    tone: 'profesional, cercano y auténtico',
+    locale: 'es-DO',
+    googlePlaceId: 'ChIJ-WJJx3mJr44RoQQMEycchts',
+    googleReviewFallbackUrl: '',
+    cmsSlug: 'goglite',
+    crmLeadId: '',
+    branding: {
+      primaryColor: '#0f172a',
+      accentColor: '#ff6b00',
+      logoUrl: '',
+      ogImageUrl: ''
+    },
+    questions: DEFAULT_QUESTIONS,
+    aiEnabled: true,
+    monthlyAiLimit: 1000,
+    usageByMonth: {},
+    notifyEmail: 'info@goglite.com',
+    plan: 'agency',
+    isActive: true,
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
 }
 
 function createInitialSeed() {
-  const nowIso = new Date().toISOString();
   return {
     version: 1,
-    businesses: [
-      {
-        id: 'biz_goglite',
-        slug: 'goglite',
-        name: 'Goglite',
-        category: 'Agencia de diseño web, automatización e inteligencia artificial',
-        tone: 'profesional, cercano y auténtico',
-        locale: 'es-DO',
-        googlePlaceId: 'ChIJ-WJJx3mJr44RoQQMEycchts',
-        googleReviewFallbackUrl: '',
-        cmsSlug: 'goglite',
-        crmLeadId: '',
-        branding: {
-          primaryColor: '#0f172a',
-          accentColor: '#2563eb',
-          logoUrl: '',
-          ogImageUrl: ''
-        },
-        questions: DEFAULT_QUESTIONS,
-        aiEnabled: true,
-        monthlyAiLimit: 1000,
-        usageByMonth: {},
-        notifyEmail: '',
-        plan: 'agency',
-        isActive: true,
-        createdAt: nowIso,
-        updatedAt: nowIso
-      }
-    ],
+    businesses: [createGogliteSeedBusiness()],
     submissions: []
   };
 }
 
 let memoryStore = null;
 let diskWritable = true;
-let cloudModeDisabledForTests = false;
+let dbDisabledForTests = false;
+let tablesReadyPromise = null;
 
 function getStorePath() {
   return process.env.REVIEWS_STORE_PATH || DEFAULT_STORE_PATH;
@@ -215,107 +200,134 @@ function saveLocalStore(store) {
 export function resetMemoryStoreForTests(seed = null) {
   memoryStore = seed || createInitialSeed();
   diskWritable = false;
-  cloudModeDisabledForTests = true;
+  dbDisabledForTests = true;
   return memoryStore;
 }
 
-function isCloudEnabled() {
-  return !cloudModeDisabledForTests && Boolean(db);
+function isPgEnabled() {
+  return !dbDisabledForTests && Boolean(pool);
 }
 
-async function fetchAllBusinessesFromCloud() {
-  if (!isCloudEnabled()) return null;
-  try {
-    await ensureAuth();
-    const snap = await getDocs(collection(db, REVIEWS_BUSINESSES_COLLECTION));
-    const list = [];
-    snap.forEach((docSnap) => {
-      const data = docSnap.data();
-      if (data && data.id) list.push(data);
-    });
-    if (list.length === 0) {
-      // Sembrar Goglite inicial en Firestore si la colección está vacía
-      const seedBiz = createInitialSeed().businesses[0];
-      await setDoc(doc(db, REVIEWS_BUSINESSES_COLLECTION, seedBiz.id), sanitizeFirestoreObj(seedBiz), {
-        merge: true
-      });
-      list.push(seedBiz);
+async function ensureReviewTables() {
+  if (!isPgEnabled()) return false;
+  if (tablesReadyPromise) return tablesReadyPromise;
+
+  tablesReadyPromise = (async () => {
+    try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS review_businesses (
+          id VARCHAR(80) PRIMARY KEY,
+          slug VARCHAR(80) UNIQUE NOT NULL,
+          data JSONB NOT NULL,
+          created_at TIMESTAMPTZ DEFAULT NOW(),
+          updated_at TIMESTAMPTZ DEFAULT NOW()
+        );
+      `);
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS review_submissions (
+          id VARCHAR(80) PRIMARY KEY,
+          business_id VARCHAR(80) NOT NULL,
+          business_slug VARCHAR(80) NOT NULL,
+          data JSONB NOT NULL,
+          created_at TIMESTAMPTZ DEFAULT NOW()
+        );
+      `);
+      await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_review_submissions_biz_created
+        ON review_submissions (business_id, created_at DESC);
+      `);
+
+      // Sembrar ficha de Goglite automáticamente si no existe ningún negocio
+      const countRes = await pool.query('SELECT COUNT(*)::int AS total FROM review_businesses');
+      if ((countRes.rows[0]?.total || 0) === 0) {
+        const seedBiz = createGogliteSeedBusiness();
+        await pool.query(
+          `INSERT INTO review_businesses (id, slug, data, created_at, updated_at)
+           VALUES ($1, $2, $3::jsonb, NOW(), NOW())
+           ON CONFLICT (id) DO NOTHING`,
+          [seedBiz.id, seedBiz.slug, JSON.stringify(seedBiz)]
+        );
+      }
+      return true;
+    } catch (err) {
+      console.warn('[reviewsStorage] Error inicializando tablas PostgreSQL:', err.message);
+      tablesReadyPromise = null;
+      return false;
     }
-    const store = loadLocalStore();
-    store.businesses = list;
-    saveLocalStore(store);
-    return list;
+  })();
+
+  return tablesReadyPromise;
+}
+
+async function fetchAllBusinessesFromDb() {
+  if (!(await ensureReviewTables())) return null;
+  try {
+    const res = await pool.query('SELECT data FROM review_businesses ORDER BY created_at ASC');
+    return res.rows.map((r) => r.data).filter(Boolean);
   } catch (err) {
-    console.warn('[reviewsStorage] Fallback local en fetchAllBusinessesFromCloud:', err.message);
+    console.warn('[reviewsStorage] Fallback local en fetchAllBusinessesFromDb:', err.message);
     return null;
   }
 }
 
-async function fetchAllSubmissionsFromCloud(businessId = null) {
-  if (!isCloudEnabled()) return null;
+async function fetchAllSubmissionsFromDb(businessId = null) {
+  if (!(await ensureReviewTables())) return null;
   try {
-    await ensureAuth();
-    const colRef = collection(db, REVIEWS_SUBMISSIONS_COLLECTION);
-    const q = businessId ? query(colRef, where('businessId', '==', businessId)) : colRef;
-    const snap = await getDocs(q);
-    const list = [];
-    snap.forEach((docSnap) => {
-      const data = docSnap.data();
-      if (data && data.id) list.push(data);
-    });
-    list.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-    if (!businessId) {
-      const store = loadLocalStore();
-      store.submissions = list.slice(0, 2000);
-      saveLocalStore(store);
-    }
-    return list;
+    const res = businessId
+      ? await pool.query(
+          'SELECT data FROM review_submissions WHERE business_id = $1 ORDER BY created_at DESC LIMIT 500',
+          [businessId]
+        )
+      : await pool.query('SELECT data FROM review_submissions ORDER BY created_at DESC LIMIT 500');
+    return res.rows.map((r) => r.data).filter(Boolean);
   } catch (err) {
-    console.warn('[reviewsStorage] Fallback local en fetchAllSubmissionsFromCloud:', err.message);
+    console.warn('[reviewsStorage] Fallback local en fetchAllSubmissionsFromDb:', err.message);
     return null;
   }
 }
 
-async function persistBusinessToCloud(business) {
-  if (!isCloudEnabled() || !business?.id) return false;
+async function upsertBusinessInDb(business) {
+  if (!(await ensureReviewTables()) || !business?.id) return false;
   try {
-    await ensureAuth();
-    await setDoc(
-      doc(db, REVIEWS_BUSINESSES_COLLECTION, business.id),
-      sanitizeFirestoreObj(business),
-      { merge: true }
+    await pool.query(
+      `INSERT INTO review_businesses (id, slug, data, created_at, updated_at)
+       VALUES ($1, $2, $3::jsonb, NOW(), NOW())
+       ON CONFLICT (id) DO UPDATE SET
+         slug = EXCLUDED.slug,
+         data = EXCLUDED.data,
+         updated_at = NOW()`,
+      [business.id, business.slug, JSON.stringify(business)]
     );
     return true;
   } catch (err) {
-    console.warn('[reviewsStorage] No se pudo guardar negocio en Firestore:', err.message);
+    console.warn('[reviewsStorage] Error guardando negocio en PostgreSQL:', err.message);
     return false;
   }
 }
 
-async function deleteBusinessFromCloud(id) {
-  if (!isCloudEnabled() || !id) return false;
+async function deleteBusinessInDb(id) {
+  if (!(await ensureReviewTables()) || !id) return false;
   try {
-    await ensureAuth();
-    await deleteDoc(doc(db, REVIEWS_BUSINESSES_COLLECTION, id));
+    await pool.query('DELETE FROM review_businesses WHERE id = $1', [id]);
     return true;
   } catch (err) {
-    console.warn('[reviewsStorage] No se pudo eliminar negocio en Firestore:', err.message);
+    console.warn('[reviewsStorage] Error eliminando negocio en PostgreSQL:', err.message);
     return false;
   }
 }
 
-async function persistSubmissionToCloud(submission) {
-  if (!isCloudEnabled() || !submission?.id) return false;
+async function upsertSubmissionInDb(submission) {
+  if (!(await ensureReviewTables()) || !submission?.id) return false;
   try {
-    await ensureAuth();
-    await setDoc(
-      doc(db, REVIEWS_SUBMISSIONS_COLLECTION, submission.id),
-      sanitizeFirestoreObj(submission),
-      { merge: true }
+    await pool.query(
+      `INSERT INTO review_submissions (id, business_id, business_slug, data, created_at)
+       VALUES ($1, $2, $3, $4::jsonb, NOW())
+       ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data`,
+      [submission.id, submission.businessId, submission.businessSlug, JSON.stringify(submission)]
     );
     return true;
   } catch (err) {
-    console.warn('[reviewsStorage] No se pudo guardar submission en Firestore:', err.message);
+    console.warn('[reviewsStorage] Error guardando submission en PostgreSQL:', err.message);
     return false;
   }
 }
@@ -377,13 +389,13 @@ function enrichBusinessesWithStats(businesses, submissions, now = new Date()) {
 }
 
 export async function listBusinessesAsync(now = new Date()) {
-  const [cloudBiz, cloudSubs] = await Promise.all([
-    fetchAllBusinessesFromCloud(),
-    fetchAllSubmissionsFromCloud()
+  const [dbBiz, dbSubs] = await Promise.all([
+    fetchAllBusinessesFromDb(),
+    fetchAllSubmissionsFromDb()
   ]);
   const store = loadLocalStore();
-  const businesses = cloudBiz || store.businesses;
-  const submissions = cloudSubs || store.submissions;
+  const businesses = dbBiz || store.businesses;
+  const submissions = dbSubs || store.submissions;
   return enrichBusinessesWithStats(businesses, submissions, now);
 }
 
@@ -391,19 +403,11 @@ export async function getBusinessBySlugAsync(slug) {
   const clean = sanitizeSlug(slug);
   if (!clean) return null;
 
-  if (isCloudEnabled()) {
+  if (await ensureReviewTables()) {
     try {
-      await ensureAuth();
-      const q = query(collection(db, REVIEWS_BUSINESSES_COLLECTION), where('slug', '==', clean));
-      const snap = await getDocs(q);
-      if (!snap.empty) {
-        return snap.docs[0].data();
-      }
-      // Si la colección está vacía, sembrar inicial y verificar
-      const all = await fetchAllBusinessesFromCloud();
-      if (all) {
-        return all.find((b) => b.slug === clean) || null;
-      }
+      const res = await pool.query('SELECT data FROM review_businesses WHERE slug = $1 LIMIT 1', [clean]);
+      if (res.rows[0]?.data) return res.rows[0].data;
+      return null;
     } catch (err) {
       console.warn('[reviewsStorage] Fallback local en getBusinessBySlugAsync:', err.message);
     }
@@ -415,11 +419,11 @@ export async function getBusinessBySlugAsync(slug) {
 
 export async function getBusinessByIdAsync(id) {
   if (!id) return null;
-  if (isCloudEnabled()) {
+  if (await ensureReviewTables()) {
     try {
-      await ensureAuth();
-      const snap = await getDoc(doc(db, REVIEWS_BUSINESSES_COLLECTION, id));
-      if (snap.exists()) return snap.data();
+      const res = await pool.query('SELECT data FROM review_businesses WHERE id = $1 LIMIT 1', [id]);
+      if (res.rows[0]?.data) return res.rows[0].data;
+      return null;
     } catch (err) {
       console.warn('[reviewsStorage] Fallback local en getBusinessByIdAsync:', err.message);
     }
@@ -429,7 +433,7 @@ export async function getBusinessByIdAsync(id) {
 }
 
 export async function createBusinessAsync(payload = {}) {
-  const existingList = (await fetchAllBusinessesFromCloud()) || loadLocalStore().businesses;
+  const existingList = (await fetchAllBusinessesFromDb()) || loadLocalStore().businesses;
   const name = String(payload.name || '').trim();
   if (!name) {
     throw new Error('El nombre del negocio es obligatorio.');
@@ -488,12 +492,12 @@ export async function createBusinessAsync(payload = {}) {
   const store = loadLocalStore();
   store.businesses = [...store.businesses.filter((b) => b.id !== business.id), business];
   saveLocalStore(store);
-  await persistBusinessToCloud(business);
+  await upsertBusinessInDb(business);
   return business;
 }
 
 export async function updateBusinessAsync(id, payload = {}) {
-  const existingList = (await fetchAllBusinessesFromCloud()) || loadLocalStore().businesses;
+  const existingList = (await fetchAllBusinessesFromDb()) || loadLocalStore().businesses;
   const existing = existingList.find((b) => b.id === id);
   if (!existing) return null;
 
@@ -565,7 +569,7 @@ export async function updateBusinessAsync(id, payload = {}) {
   if (idx >= 0) store.businesses[idx] = updated;
   else store.businesses.push(updated);
   saveLocalStore(store);
-  await persistBusinessToCloud(updated);
+  await upsertBusinessInDb(updated);
   return updated;
 }
 
@@ -573,7 +577,7 @@ export async function deleteBusinessAsync(id) {
   const store = loadLocalStore();
   store.businesses = store.businesses.filter((b) => b.id !== id);
   saveLocalStore(store);
-  await deleteBusinessFromCloud(id);
+  await deleteBusinessInDb(id);
   return true;
 }
 
@@ -607,7 +611,7 @@ export async function incrementBusinessMonthlyUsageAsync(businessId, now = new D
   if (idx >= 0) store.businesses[idx] = updated;
   else store.businesses.push(updated);
   saveLocalStore(store);
-  await persistBusinessToCloud(updated);
+  await upsertBusinessInDb(updated);
   return getBusinessMonthlyQuota(updated, now);
 }
 
@@ -634,7 +638,7 @@ export async function recordSubmissionAsync(entry) {
     store.submissions = store.submissions.slice(0, 2000);
   }
   saveLocalStore(store);
-  await persistSubmissionToCloud(submission);
+  await upsertSubmissionInDb(submission);
   return submission;
 }
 
@@ -643,11 +647,10 @@ export async function updateSubmissionActionAsync(submissionId, action) {
   if (!allowed.includes(action)) return null;
 
   let sub = null;
-  if (isCloudEnabled()) {
+  if (await ensureReviewTables()) {
     try {
-      await ensureAuth();
-      const snap = await getDoc(doc(db, REVIEWS_SUBMISSIONS_COLLECTION, submissionId));
-      if (snap.exists()) sub = snap.data();
+      const res = await pool.query('SELECT data FROM review_submissions WHERE id = $1 LIMIT 1', [submissionId]);
+      if (res.rows[0]?.data) sub = res.rows[0].data;
     } catch (err) {
       console.warn('[reviewsStorage] Fallback local en updateSubmissionActionAsync:', err.message);
     }
@@ -669,15 +672,15 @@ export async function updateSubmissionActionAsync(submissionId, action) {
   if (idx >= 0) store.submissions[idx] = updated;
   else store.submissions.unshift(updated);
   saveLocalStore(store);
-  await persistSubmissionToCloud(updated);
+  await upsertSubmissionInDb(updated);
   return updated;
 }
 
 export async function listSubmissionsAsync(businessId = null, days = null, now = new Date()) {
-  const cloudSubs = await fetchAllSubmissionsFromCloud(businessId);
+  const dbSubs = await fetchAllSubmissionsFromDb(businessId);
   const store = loadLocalStore();
-  let rows = cloudSubs
-    ? cloudSubs
+  let rows = dbSubs
+    ? dbSubs
     : businessId
       ? store.submissions.filter((s) => s.businessId === businessId)
       : store.submissions;

@@ -21,7 +21,13 @@ import {
   Globe
 } from 'lucide-react';
 import { apiClient } from '../services/apiClient';
-import { getCrmLeadsCloud } from '../services/firestoreSyncService';
+import {
+  getCrmLeadsCloud,
+  getReviewBusinessesCloud,
+  saveReviewBusinessCloud,
+  deleteReviewBusinessCloud,
+  getAllReviewSubmissionsCloud
+} from '../services/firestoreSyncService';
 import ReviewsQrStudioModal from './ReviewsQrStudioModal.jsx';
 import {
   computeReviewsReportMetrics,
@@ -75,6 +81,39 @@ const EMPTY_FORM = {
   }
 };
 
+const GOGLITE_AGENCY_SEED = {
+  id: 'biz_goglite',
+  slug: 'goglite',
+  name: 'Goglite',
+  category: 'Agencia de diseño web, automatización e inteligencia artificial',
+  tone: 'profesional, cercano y auténtico',
+  locale: 'es-DO',
+  googlePlaceId: 'ChIJ-WJJx3mJr44RoQQMEycchts',
+  googleReviewFallbackUrl: '',
+  cmsSlug: 'goglite',
+  crmLeadId: '',
+  branding: {
+    primaryColor: '#0f172a',
+    accentColor: '#ff6b00',
+    logoUrl: '',
+    ogImageUrl: ''
+  },
+  aiEnabled: true,
+  monthlyAiLimit: 1000,
+  usageByMonth: {},
+  notifyEmail: 'info@goglite.com',
+  plan: 'agency',
+  planFeatures: { webWidget: true, customBranding: true, whiteLabel: true },
+  isActive: true,
+  stats: {
+    aiUsedThisMonth: 0,
+    monthlyAiLimit: 1000,
+    totalSubmissions: 0,
+    internalFeedbackCount: 0,
+    googleClicks: 0
+  }
+};
+
 function slugifyLocal(raw = '') {
   return String(raw || '')
     .normalize('NFD')
@@ -110,7 +149,7 @@ export default function GogliteReviewsModule() {
   const publicBaseUrl =
     status?.publicBaseUrl ||
     (typeof import.meta !== 'undefined' && import.meta.env?.VITE_REVIEWS_PUBLIC_URL) ||
-    'https://reviews.goglite.com';
+    'https://goglite-reviews.vercel.app';
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -121,15 +160,54 @@ export default function GogliteReviewsModule() {
       if (filterDays) subParams.set('days', filterDays);
       const subQuery = subParams.toString() ? `?${subParams.toString()}` : '';
 
-      const [stData, bizData, subData] = await Promise.all([
-        apiClient.get('/api/reviews/status'),
-        apiClient.get('/api/reviews/businesses'),
-        apiClient.get(`/api/reviews/submissions${subQuery}`)
-      ]);
-
+      // 1. Estado de OpenRouter y configuración (con fallback público sin secretos)
+      let stData = null;
+      try {
+        stData = await apiClient.get('/api/reviews/status');
+      } catch {
+        try {
+          stData = await apiClient.get('/api/public/reviews/status');
+        } catch {
+          stData = null;
+        }
+      }
       setStatus(stData || null);
-      setBusinesses(Array.isArray(bizData?.businesses) ? bizData.businesses : []);
-      setSubmissions(Array.isArray(subData?.submissions) ? subData.submissions : []);
+
+      // 2. Negocios y respuestas: primero API (Neon PostgreSQL), con respaldo Cloud Firestore
+      let loadedBusinesses = null;
+      let loadedSubmissions = null;
+      try {
+        const [bizData, subData] = await Promise.all([
+          apiClient.get('/api/reviews/businesses'),
+          apiClient.get(`/api/reviews/submissions${subQuery}`)
+        ]);
+        loadedBusinesses = Array.isArray(bizData?.businesses) ? bizData.businesses : [];
+        loadedSubmissions = Array.isArray(subData?.submissions) ? subData.submissions : [];
+        // Espejo silencioso a Firestore para ClientCmsPortal
+        if (loadedBusinesses.length > 0) {
+          loadedBusinesses.forEach((b) => saveReviewBusinessCloud(b));
+        }
+      } catch {
+        const [cloudBiz, cloudSubs] = await Promise.all([
+          getReviewBusinessesCloud(),
+          getAllReviewSubmissionsCloud(filterBusinessId, filterDays)
+        ]);
+        if (cloudBiz.length === 0) {
+          const seed = {
+            ...GOGLITE_AGENCY_SEED,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+          };
+          await saveReviewBusinessCloud(seed);
+          loadedBusinesses = [seed];
+        } else {
+          loadedBusinesses = cloudBiz;
+        }
+        loadedSubmissions = cloudSubs;
+      }
+
+      setBusinesses(loadedBusinesses || []);
+      setSubmissions(loadedSubmissions || []);
     } catch (err) {
       setLoadError(err?.message || 'No se pudo conectar con el servidor de Goglite Reviews.');
     } finally {
@@ -273,10 +351,28 @@ export default function GogliteReviewsModule() {
         branding: editingForm.branding
       };
 
-      if (editingForm.id) {
-        await apiClient.put(`/api/reviews/businesses/${encodeURIComponent(editingForm.id)}`, payload);
-      } else {
-        await apiClient.post('/api/reviews/businesses', payload);
+      let savedBiz = null;
+      try {
+        if (editingForm.id) {
+          const resp = await apiClient.put(`/api/reviews/businesses/${encodeURIComponent(editingForm.id)}`, payload);
+          savedBiz = resp?.business || { ...editingForm, ...payload };
+        } else {
+          const resp = await apiClient.post('/api/reviews/businesses', payload);
+          savedBiz = resp?.business || null;
+        }
+      } catch {
+        // Respaldo Cloud Firestore si la sesión Express no está activa
+        const nowIso = new Date().toISOString();
+        savedBiz = {
+          ...payload,
+          id: editingForm.id || `biz_${Date.now().toString(36)}`,
+          slug: slugifyLocal(payload.slug || payload.name),
+          createdAt: editingForm.createdAt || nowIso,
+          updatedAt: nowIso
+        };
+      }
+      if (savedBiz?.id) {
+        await saveReviewBusinessCloud(savedBiz);
       }
       setEditingForm(null);
       await loadAll();
@@ -292,7 +388,12 @@ export default function GogliteReviewsModule() {
       return;
     }
     try {
-      await apiClient.delete(`/api/reviews/businesses/${encodeURIComponent(biz.id)}`);
+      try {
+        await apiClient.delete(`/api/reviews/businesses/${encodeURIComponent(biz.id)}`);
+      } catch {
+        // continuar con eliminación en Firestore
+      }
+      await deleteReviewBusinessCloud(biz.id);
       await loadAll();
     } catch (err) {
       alert(err?.message || 'No se pudo eliminar el negocio.');
