@@ -22,7 +22,8 @@ import {
   BookOpen,
   Palette,
   Check,
-  Star
+  Star,
+  QrCode
 } from 'lucide-react';
 import AgencyWhiteLabelSettingsModal from './components/AgencyWhiteLabelSettingsModal';
 import { DEFAULT_AGENCY_BRANDING } from './constants/defaultAgencyBranding';
@@ -1140,6 +1141,20 @@ export default function App() {
                   </button>
                 );
               })}
+
+              <a
+                href="https://qr.goglite.com/"
+                target="_blank"
+                rel="noreferrer"
+                title="Generador de Códigos QR (qr.goglite.com)"
+                className={`w-full flex items-center ${isSidebarCollapsed ? 'justify-center p-2' : 'justify-between px-2.5 py-1.5'} rounded-lg text-xs font-semibold transition-all text-slate-400 hover:bg-slate-800/50 hover:text-slate-200`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <QrCode className="w-3.5 h-3.5 shrink-0 text-sky-400" />
+                  {!isSidebarCollapsed && <span className="truncate">Generador QR</span>}
+                </div>
+                {!isSidebarCollapsed && <ExternalLink className="w-3 h-3 shrink-0 text-slate-500" />}
+              </a>
             </div>
 
             {/* Sub-nav for Lead Scrapper (cuando expandido) */}
