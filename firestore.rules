@@ -163,6 +163,147 @@ rules_version = '2';
 //   - createdBy: string (opcional, máx 128 caracteres, inmutable tras creación)
 //   - updatedBy: string (opcional, máx 128 caracteres)
 //
+// Collection: agency_config
+// Document ID: {docId} ('branding_public', 'workspace_settings', u otros de admin)
+// Fields:
+//   - id: string (opcional, máx 128 caracteres, coincide con {docId} si existe, inmutable)
+//   - agencyName: string (opcional, máx 200 caracteres)
+//   - logoUrl: string (opcional, máx 1000 caracteres)
+//   - primaryColor: string (opcional, máx 50 caracteres)
+//   - secondaryColor: string (opcional, máx 50 caracteres)
+//   - updatedAt: string | timestamp (opcional, máx 50 caracteres si string)
+//   - createdAt: string | timestamp (opcional, máx 50 caracteres si string, inmutable tras creación)
+//   - createdBy: string (opcional, máx 128 caracteres, inmutable tras creación)
+//   - updatedBy: string (opcional, máx 128 caracteres)
+//
+// Collection: team_members
+// Document ID: {memberId}
+// Fields:
+//   - id: string (opcional, máx 128 caracteres, coincide con {memberId} si existe, inmutable)
+//   - uid: string (opcional, máx 128 caracteres)
+//   - name: string (opcional, máx 150 caracteres)
+//   - displayName: string (opcional, máx 150 caracteres)
+//   - email: string (opcional, máx 255 caracteres, formato email válido si no está vacío)
+//   - role: string (opcional, máx 50 caracteres)
+//   - avatarUrl: string (opcional, máx 1000 caracteres)
+//   - active: bool (opcional)
+//   - capacityMinutesPerDay: number (opcional, >= 0)
+//   - hourlyRate: number (opcional, >= 0)
+//   - skills: list (opcional, máx 50 elementos)
+//   - updatedAt: string | timestamp (opcional, máx 50 caracteres si string)
+//   - createdAt: string | timestamp (opcional, máx 50 caracteres si string, inmutable tras creación)
+//   - createdBy: string (opcional, máx 128 caracteres, inmutable tras creación)
+//   - updatedBy: string (opcional, máx 128 caracteres)
+//
+// Collection: work_lists
+// Document ID: {listId}
+// Fields:
+//   - id: string (opcional, máx 128 caracteres, coincide con {listId} si existe, inmutable)
+//   - proyectoId: string (obligatorio, 1-128 caracteres)
+//   - name: string (obligatorio, 1-200 caracteres)
+//   - serviceCategory: string (obligatorio, máx 100 caracteres)
+//   - statuses: list (obligatorio, máx 50 elementos)
+//   - archived: bool (opcional)
+//   - description: string (opcional, máx 2000 caracteres)
+//   - order: number (opcional)
+//   - color: string (opcional, máx 50 caracteres)
+//   - icon: string (opcional, máx 100 caracteres)
+//   - playbookSlug: string (opcional, máx 128 caracteres)
+//   - updatedAt: string | timestamp (opcional, máx 50 caracteres si string)
+//   - createdAt: string | timestamp (opcional, máx 50 caracteres si string, inmutable tras creación)
+//   - createdBy: string (opcional, máx 128 caracteres, inmutable tras creación)
+//   - updatedBy: string (opcional, máx 128 caracteres)
+//
+// Collection: work_tasks
+// Document ID: {taskId}
+// Fields:
+//   - id: string (opcional, máx 128 caracteres, coincide con {taskId} si existe, inmutable)
+//   - proyectoId: string (obligatorio, 1-128 caracteres)
+//   - listId: string (obligatorio, 1-128 caracteres)
+//   - title: string (obligatorio, 1-300 caracteres)
+//   - statusId: string (obligatorio, 1-128 caracteres)
+//   - statusCategory: string (obligatorio, en ['not_started', 'active', 'done', 'closed'])
+//   - priority: string (obligatorio, en ['urgent', 'high', 'normal', 'low', 'none', 'urgente', 'alta', 'media', 'baja'])
+//   - archived: bool (opcional)
+//   - description: string (opcional, máx 20000 caracteres)
+//   - customFields: map (opcional)
+//   - checklist: list (opcional, máx 100 elementos)
+//   - recurrence: map | null (opcional)
+//   - assigneeIds: list (opcional, máx 50 elementos)
+//   - blockedByTaskIds: list (opcional, máx 50 elementos)
+//   - clientVisible: bool (opcional)
+//   - clientApproval: map | string | null (opcional)
+//   - legacyPhaseIndex: number | null (opcional)
+//   - playbookSlug: string | null (opcional, máx 128 caracteres)
+//   - parentTaskId: string | null (opcional, máx 128 caracteres)
+//   - watcherIds: list (opcional, máx 50 elementos)
+//   - tags: list (opcional, máx 50 elementos)
+//   - startDate: string | timestamp | null (opcional, máx 50 caracteres si string)
+//   - dueDate: string | timestamp | null (opcional, máx 50 caracteres si string)
+//   - estimatedMinutes: number | null (opcional, >= 0)
+//   - trackedMinutes: number | null (opcional, >= 0)
+//   - billable: bool (opcional)
+//   - attachments: list (opcional, máx 50 elementos)
+//   - taskType: string (opcional, máx 50 caracteres)
+//   - order: number (opcional)
+//   - updatedAt: string | timestamp (opcional, máx 50 caracteres si string)
+//   - createdAt: string | timestamp (opcional, máx 50 caracteres si string, inmutable tras creación)
+//   - createdBy: string (opcional, máx 128 caracteres, inmutable tras creación)
+//   - updatedBy: string (opcional, máx 128 caracteres)
+//   - [Campos dinámicos de tareas]: permitidos sin restricción rígida de clave
+//
+// Collection: work_comments
+// Document ID: {commentId}
+// Fields:
+//   - id: string (opcional, máx 128 caracteres, coincide con {commentId} si existe, inmutable)
+//   - taskId: string (obligatorio, 1-128 caracteres, inmutable)
+//   - visibility: string (obligatorio, en ['internal', 'client'])
+//   - body: string (obligatorio, 1-4000 caracteres)
+//   - proyectoId: string (opcional, máx 128 caracteres)
+//   - authorId: string (opcional, máx 128 caracteres, inmutable si existe)
+//   - authorName: string (opcional, máx 150 caracteres)
+//   - mentions: list (opcional, máx 50 elementos)
+//   - attachments: list (opcional, máx 20 elementos)
+//   - edited: bool (opcional)
+//   - updatedAt: string | timestamp (opcional, máx 50 caracteres si string)
+//   - createdAt: string | timestamp (opcional, máx 50 caracteres si string, inmutable tras creación)
+//   - createdBy: string (opcional, máx 128 caracteres, inmutable tras creación)
+//   - updatedBy: string (opcional, máx 128 caracteres)
+//
+// Collection: work_time_entries
+// Document ID: {entryId}
+// Fields:
+//   - id: string (opcional, máx 128 caracteres, coincide con {entryId} si existe, inmutable)
+//   - proyectoId: string (obligatorio, 1-128 caracteres)
+//   - taskId: string (obligatorio, 1-128 caracteres)
+//   - userId: string (obligatorio, 1-128 caracteres, coincide con request.auth.uid salvo Admin)
+//   - minutes: number (obligatorio, > 0 y <= 1440)
+//   - note: string (opcional, máx 1000 caracteres)
+//   - description: string (opcional, máx 1000 caracteres)
+//   - billable: bool (opcional)
+//   - date: string | timestamp (opcional, máx 50 caracteres si string)
+//   - startedAt: string | timestamp (opcional, máx 50 caracteres si string)
+//   - endedAt: string | timestamp (opcional, máx 50 caracteres si string)
+//   - updatedAt: string | timestamp (opcional, máx 50 caracteres si string)
+//   - createdAt: string | timestamp (opcional, máx 50 caracteres si string, inmutable tras creación)
+//   - createdBy: string (opcional, máx 128 caracteres, inmutable tras creación)
+//   - updatedBy: string (opcional, máx 128 caracteres)
+//
+// Collection: work_templates
+// Document ID: {templateId}
+// Fields:
+//   - id: string (opcional, máx 128 caracteres, coincide con {templateId} si existe, inmutable)
+//   - name: string (obligatorio, 1-200 caracteres)
+//   - niche: string (obligatorio, máx 100 caracteres)
+//   - tasks: list (obligatorio, máx 100 elementos)
+//   - description: string (opcional, máx 2000 caracteres)
+//   - serviceCategory: string (opcional, máx 100 caracteres)
+//   - isDefault: bool (opcional)
+//   - updatedAt: string | timestamp (opcional, máx 50 caracteres si string)
+//   - createdAt: string | timestamp (opcional, máx 50 caracteres si string, inmutable tras creación)
+//   - createdBy: string (opcional, máx 128 caracteres, inmutable tras creación)
+//   - updatedBy: string (opcional, máx 128 caracteres)
+//
 // ===============================================================
 
 service cloud.firestore {
@@ -502,6 +643,230 @@ service cloud.firestore {
     }
 
     // ===============================================================
+    // Domain Validators: Agency Config
+    // ===============================================================
+
+    // Validador de configuración global y branding de la agencia (Validator Function Pattern)
+    function isValidAgencyConfig(data, docId) {
+      return (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id == docId)) &&
+        (!('agencyName' in data) || (data.agencyName is string && data.agencyName.size() <= 200)) &&
+        (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 1000)) &&
+        (!('primaryColor' in data) || (data.primaryColor is string && data.primaryColor.size() <= 50)) &&
+        (!('secondaryColor' in data) || (data.secondaryColor is string && data.secondaryColor.size() <= 50)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50) || data.updatedAt is timestamp) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 50) || data.createdAt is timestamp) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    // Inmutabilidad de configuración de agencia
+    function isImmutableAgencyConfigPreserved() {
+      return (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        (!('createdBy' in resource.data) || request.resource.data.createdBy == resource.data.createdBy);
+    }
+
+    // ===============================================================
+    // Domain Validators: Team Members
+    // ===============================================================
+
+    // Validador de miembros del equipo de la agencia (Validator Function Pattern)
+    function isValidTeamMember(data, memberId) {
+      return (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id == memberId)) &&
+        (!('uid' in data) || (data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128)) &&
+        (!('name' in data) || (data.name is string && data.name.size() <= 150)) &&
+        (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 150)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 255 && (data.email.size() == 0 || isValidEmail(data.email)))) &&
+        (!('role' in data) || (data.role is string && data.role.size() <= 50)) &&
+        (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 1000)) &&
+        (!('active' in data) || data.active is bool) &&
+        (!('capacityMinutesPerDay' in data) || (isNumeric(data.capacityMinutesPerDay) && data.capacityMinutesPerDay >= 0)) &&
+        (!('hourlyRate' in data) || (isNumeric(data.hourlyRate) && data.hourlyRate >= 0)) &&
+        (!('skills' in data) || (data.skills is list && data.skills.size() <= 50)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50) || data.updatedAt is timestamp) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 50) || data.createdAt is timestamp) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    // Inmutabilidad de miembro del equipo
+    function isImmutableTeamMemberPreserved() {
+      return (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        (!('createdBy' in resource.data) || request.resource.data.createdBy == resource.data.createdBy);
+    }
+
+    // ===============================================================
+    // Domain Validators: Work Lists (Módulo 4 ClickUp-style)
+    // ===============================================================
+
+    // Validador de listas de trabajo (Validator Function Pattern)
+    function isValidWorkList(data, listId) {
+      return hasRequiredFields(['proyectoId', 'name', 'serviceCategory', 'statuses']) &&
+        (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id == listId)) &&
+        data.proyectoId is string && data.proyectoId.size() >= 1 && data.proyectoId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        data.serviceCategory is string && data.serviceCategory.size() <= 100 &&
+        data.statuses is list && data.statuses.size() <= 50 &&
+        (!('archived' in data) || data.archived is bool) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+        (!('order' in data) || isNumeric(data.order)) &&
+        (!('color' in data) || (data.color is string && data.color.size() <= 50)) &&
+        (!('icon' in data) || (data.icon is string && data.icon.size() <= 100)) &&
+        (!('playbookSlug' in data) || (data.playbookSlug is string && data.playbookSlug.size() <= 128)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50) || data.updatedAt is timestamp) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 50) || data.createdAt is timestamp) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    // Inmutabilidad de lista de trabajo
+    function isImmutableWorkListPreserved() {
+      return (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        (!('createdBy' in resource.data) || request.resource.data.createdBy == resource.data.createdBy);
+    }
+
+    // ===============================================================
+    // Domain Validators: Work Tasks (Módulo 4 ClickUp-style)
+    // ===============================================================
+
+    // Validador de tareas de trabajo (Validator Function Pattern)
+    function isValidWorkTask(data, taskId) {
+      return hasRequiredFields(['proyectoId', 'listId', 'title', 'statusId', 'statusCategory', 'priority']) &&
+        (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id == taskId)) &&
+        data.proyectoId is string && data.proyectoId.size() >= 1 && data.proyectoId.size() <= 128 &&
+        data.listId is string && data.listId.size() >= 1 && data.listId.size() <= 128 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+        data.statusId is string && data.statusId.size() >= 1 && data.statusId.size() <= 128 &&
+        data.statusCategory in ['not_started', 'active', 'done', 'closed'] &&
+        data.priority in ['urgent', 'high', 'normal', 'low', 'none', 'urgente', 'alta', 'media', 'baja'] &&
+        (!('archived' in data) || data.archived is bool) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 20000)) &&
+        (!('customFields' in data) || data.customFields is map) &&
+        (!('checklist' in data) || (data.checklist is list && data.checklist.size() <= 100)) &&
+        (!('recurrence' in data) || data.recurrence == null || data.recurrence is map) &&
+        (!('assigneeIds' in data) || (data.assigneeIds is list && data.assigneeIds.size() <= 50)) &&
+        (!('blockedByTaskIds' in data) || (data.blockedByTaskIds is list && data.blockedByTaskIds.size() <= 50)) &&
+        (!('clientVisible' in data) || data.clientVisible is bool) &&
+        (!('clientApproval' in data) || data.clientApproval == null || data.clientApproval is map || (data.clientApproval is string && data.clientApproval.size() <= 50)) &&
+        (!('legacyPhaseIndex' in data) || data.legacyPhaseIndex == null || isNumeric(data.legacyPhaseIndex)) &&
+        (!('playbookSlug' in data) || data.playbookSlug == null || (data.playbookSlug is string && data.playbookSlug.size() <= 128)) &&
+        (!('parentTaskId' in data) || data.parentTaskId == null || (data.parentTaskId is string && data.parentTaskId.size() <= 128)) &&
+        (!('watcherIds' in data) || (data.watcherIds is list && data.watcherIds.size() <= 50)) &&
+        (!('tags' in data) || (data.tags is list && data.tags.size() <= 50)) &&
+        (!('startDate' in data) || data.startDate == null || (data.startDate is string && data.startDate.size() <= 50) || data.startDate is timestamp) &&
+        (!('dueDate' in data) || data.dueDate == null || (data.dueDate is string && data.dueDate.size() <= 50) || data.dueDate is timestamp) &&
+        (!('estimatedMinutes' in data) || data.estimatedMinutes == null || (isNumeric(data.estimatedMinutes) && data.estimatedMinutes >= 0)) &&
+        (!('trackedMinutes' in data) || data.trackedMinutes == null || (isNumeric(data.trackedMinutes) && data.trackedMinutes >= 0)) &&
+        (!('billable' in data) || data.billable is bool) &&
+        (!('attachments' in data) || (data.attachments is list && data.attachments.size() <= 50)) &&
+        (!('taskType' in data) || (data.taskType is string && data.taskType.size() <= 50)) &&
+        (!('order' in data) || isNumeric(data.order)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50) || data.updatedAt is timestamp) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 50) || data.createdAt is timestamp) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    // Inmutabilidad de tarea de trabajo
+    function isImmutableWorkTaskPreserved() {
+      return (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        (!('createdBy' in resource.data) || request.resource.data.createdBy == resource.data.createdBy);
+    }
+
+    // ===============================================================
+    // Domain Validators: Work Comments
+    // ===============================================================
+
+    // Validador de comentarios en tareas (Validator Function Pattern)
+    function isValidWorkComment(data, commentId) {
+      return hasRequiredFields(['taskId', 'visibility', 'body']) &&
+        (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id == commentId)) &&
+        data.taskId is string && data.taskId.size() >= 1 && data.taskId.size() <= 128 &&
+        data.visibility in ['internal', 'client'] &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 4000 &&
+        (!('proyectoId' in data) || (data.proyectoId is string && data.proyectoId.size() <= 128)) &&
+        (!('authorId' in data) || (data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128)) &&
+        (!('authorName' in data) || (data.authorName is string && data.authorName.size() <= 150)) &&
+        (!('mentions' in data) || (data.mentions is list && data.mentions.size() <= 50)) &&
+        (!('attachments' in data) || (data.attachments is list && data.attachments.size() <= 20)) &&
+        (!('edited' in data) || data.edited is bool) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50) || data.updatedAt is timestamp) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 50) || data.createdAt is timestamp) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    // Inmutabilidad de comentario
+    function isImmutableWorkCommentPreserved() {
+      return (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
+        request.resource.data.taskId == resource.data.taskId &&
+        (!('authorId' in resource.data) || request.resource.data.authorId == resource.data.authorId) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        (!('createdBy' in resource.data) || request.resource.data.createdBy == resource.data.createdBy);
+    }
+
+    // ===============================================================
+    // Domain Validators: Work Time Entries
+    // ===============================================================
+
+    // Validador de registros de tiempo en tareas (Validator Function Pattern)
+    function isValidWorkTimeEntry(data, entryId) {
+      return hasRequiredFields(['proyectoId', 'taskId', 'userId', 'minutes']) &&
+        (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id == entryId)) &&
+        data.proyectoId is string && data.proyectoId.size() >= 1 && data.proyectoId.size() <= 128 &&
+        data.taskId is string && data.taskId.size() >= 1 && data.taskId.size() <= 128 &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.minutes is number && data.minutes > 0 && data.minutes <= 1440 &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 1000)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1000)) &&
+        (!('billable' in data) || data.billable is bool) &&
+        (!('date' in data) || (data.date is string && data.date.size() <= 50) || data.date is timestamp) &&
+        (!('startedAt' in data) || (data.startedAt is string && data.startedAt.size() <= 50) || data.startedAt is timestamp) &&
+        (!('endedAt' in data) || (data.endedAt is string && data.endedAt.size() <= 50) || data.endedAt is timestamp) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50) || data.updatedAt is timestamp) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 50) || data.createdAt is timestamp) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    // Inmutabilidad de registro de tiempo
+    function isImmutableWorkTimeEntryPreserved() {
+      return (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        (!('createdBy' in resource.data) || request.resource.data.createdBy == resource.data.createdBy);
+    }
+
+    // ===============================================================
+    // Domain Validators: Work Templates
+    // ===============================================================
+
+    // Validador de plantillas de listas y tareas por nicho (Validator Function Pattern)
+    function isValidWorkTemplate(data, templateId) {
+      return hasRequiredFields(['name', 'niche', 'tasks']) &&
+        (!('id' in data) || (data.id is string && data.id.size() >= 1 && data.id.size() <= 128 && data.id == templateId)) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        data.niche is string && data.niche.size() <= 100 &&
+        data.tasks is list && data.tasks.size() <= 100 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 2000)) &&
+        (!('serviceCategory' in data) || (data.serviceCategory is string && data.serviceCategory.size() <= 100)) &&
+        (!('isDefault' in data) || data.isDefault is bool) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 50) || data.updatedAt is timestamp) &&
+        (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 50) || data.createdAt is timestamp) &&
+        (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128)) &&
+        (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128));
+    }
+
+    // Inmutabilidad de plantilla de trabajo
+    function isImmutableWorkTemplatePreserved() {
+      return (!('id' in resource.data) || request.resource.data.id == resource.data.id) &&
+        (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+        (!('createdBy' in resource.data) || request.resource.data.createdBy == resource.data.createdBy);
+    }
+
+    // ===============================================================
     // Collection Rules
     // ===============================================================
 
@@ -632,6 +997,125 @@ service cloud.firestore {
                       !isFinancialAppStateDoc(docId) &&
                       !isFinancialAppStateData(request.resource.data) &&
                       !isFinancialAppStateData(resource.data)));
+
+      // 3. Eliminación: Restringido a administradores
+      allow delete: if isAdmin();
+    }
+
+    // Colección: Configuración global y branding de la agencia
+    match /agency_config/{docId} {
+      // 1. Lectura: branding_public es público; workspace_settings para staff; resto solo admin
+      allow read: if docId == 'branding_public'
+                  || (docId == 'workspace_settings' && isStaff())
+                  || isAdmin();
+
+      // 2. Creación y actualización: Restringido a administradores con validación de esquema e inmutabilidad
+      allow create: if isAdmin() && isValidAgencyConfig(request.resource.data, docId);
+
+      allow update: if isAdmin() &&
+                    isValidAgencyConfig(request.resource.data, docId) &&
+                    isImmutableAgencyConfigPreserved();
+
+      // 3. Eliminación: Restringido a administradores
+      allow delete: if isAdmin();
+    }
+
+    // Colección: Miembros del equipo de la agencia
+    match /team_members/{memberId} {
+      // 1. Lectura restringida a staff
+      allow read: if isStaff();
+
+      // 2. Creación, actualización y eliminación: Restringido a administradores
+      allow create: if isAdmin() && isValidTeamMember(request.resource.data, memberId);
+
+      allow update: if isAdmin() &&
+                    isValidTeamMember(request.resource.data, memberId) &&
+                    isImmutableTeamMemberPreserved();
+
+      allow delete: if isAdmin();
+    }
+
+    // Colección: Listas de trabajo por proyecto y categoría de servicio (Módulo 4)
+    match /work_lists/{listId} {
+      // 1. Lectura restringida a staff
+      allow read: if isStaff();
+
+      // 2. Creación y actualización: Restringido a staff con validación de esquema e inmutabilidad
+      allow create: if isStaff() && isValidWorkList(request.resource.data, listId);
+
+      allow update: if isStaff() &&
+                    isValidWorkList(request.resource.data, listId) &&
+                    isImmutableWorkListPreserved();
+
+      // 3. Eliminación: Restringido a administradores
+      allow delete: if isAdmin();
+    }
+
+    // Colección: Tareas de trabajo estilo ClickUp (Módulo 4)
+    match /work_tasks/{taskId} {
+      // 1. Lectura restringida a staff
+      allow read: if isStaff();
+
+      // 2. Creación y actualización: Restringido a staff con validación de esquema e inmutabilidad
+      allow create: if isStaff() && isValidWorkTask(request.resource.data, taskId);
+
+      allow update: if isStaff() &&
+                    isValidWorkTask(request.resource.data, taskId) &&
+                    isImmutableWorkTaskPreserved();
+
+      // 3. Eliminación: Restringido a administradores
+      allow delete: if isAdmin();
+    }
+
+    // Colección: Comentarios internos y visibles para cliente en tareas (Módulo 4)
+    match /work_comments/{commentId} {
+      // 1. Lectura restringida a staff
+      allow read: if isStaff();
+
+      // 2. Creación y actualización: Restringido a staff con integridad de autoría, validación e inmutabilidad
+      allow create: if isStaff() &&
+                    isValidWorkComment(request.resource.data, commentId) &&
+                    (!('authorId' in request.resource.data) ||
+                     request.resource.data.authorId == request.auth.uid ||
+                     isAdmin());
+
+      allow update: if isStaff() &&
+                    isValidWorkComment(request.resource.data, commentId) &&
+                    isImmutableWorkCommentPreserved();
+
+      // 3. Eliminación: Restringido a administradores
+      allow delete: if isAdmin();
+    }
+
+    // Colección: Registros de tiempo trabajado en tareas (Módulo 4)
+    match /work_time_entries/{entryId} {
+      // 1. Lectura: Admin ve todo; staff solo sus propios registros
+      allow read: if isAdmin() || (isStaff() && resource.data.userId == request.auth.uid);
+
+      // 2. Creación: Staff con validación de esquema y ownership del userId (o admin)
+      allow create: if isStaff() &&
+                    isValidWorkTimeEntry(request.resource.data, entryId) &&
+                    (request.resource.data.userId == request.auth.uid || isAdmin());
+
+      // 3. Actualización y eliminación: Restringido a administradores
+      allow update: if isAdmin() &&
+                    isValidWorkTimeEntry(request.resource.data, entryId) &&
+                    isImmutableWorkTimeEntryPreserved();
+
+      allow delete: if isAdmin();
+    }
+
+    // Colección: Plantillas reutilizables de trabajo por nicho (Módulo 4)
+    match /work_templates/{templateId} {
+      // 1. Lectura restringida a staff
+      allow read: if isStaff();
+
+      // 2. Creación y actualización: Restringido a staff con validación de esquema e inmutabilidad
+      allow create: if isStaff() && isValidWorkTemplate(request.resource.data, templateId);
+
+      allow update: if isStaff() &&
+                    isValidWorkTemplate(request.resource.data, templateId) &&
+                    isImmutableWorkTemplatePreserved();
 
       // 3. Eliminación: Restringido a administradores
       allow delete: if isAdmin();

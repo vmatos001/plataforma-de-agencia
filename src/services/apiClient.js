@@ -103,8 +103,10 @@ export async function apiFetch(endpoint, options = {}) {
 
     // Si Firebase Hosting o un hosting estático devolvió index.html para un endpoint /api/
     const cType = response.headers.get('content-type') || '';
-    if (cType.includes('text/html') && url.includes('/api/') && !url.includes('vercel.app')) {
-      const fallbackUrl = `https://goglite-agency.vercel.app${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
+    const fallbackBase = API_BASE_URL || 'https://goglite-agency.vercel.app';
+    if (cType.includes('text/html') && url.includes('/api/') && !url.startsWith(fallbackBase)) {
+      const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+      const fallbackUrl = `${fallbackBase}${cleanEndpoint}`;
       try {
         const fallbackRes = await fetch(fallbackUrl, {
           ...restOptions,
@@ -118,7 +120,7 @@ export async function apiFetch(endpoint, options = {}) {
           response = fallbackRes;
         }
       } catch (fbErr) {
-        console.warn('[apiClient] Fallback a Vercel falló:', fbErr);
+        console.warn('[apiClient] Fallback de API falló:', fbErr);
       }
     }
 

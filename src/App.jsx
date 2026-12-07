@@ -19,11 +19,18 @@ import {
   ShieldCheck,
   LogOut,
   AlertCircle,
-  BookOpen
+  BookOpen,
+  Palette,
+  Check
 } from 'lucide-react';
 import AgencyWhiteLabelSettingsModal from './components/AgencyWhiteLabelSettingsModal';
 import { DEFAULT_AGENCY_BRANDING } from './constants/defaultAgencyBranding';
 import { MODULE_IDS, resolveAgencyPresetConfig } from './constants/agencyPresets';
+import {
+  APPEARANCE_THEMES,
+  getSavedThemeId,
+  applyAppearanceTheme
+} from './constants/appearanceThemes';
 import UserProfileModal from './components/UserProfileModal';
 import LoginGatekeeper from './components/LoginGatekeeper';
 const MobileWhatsAppApp = lazy(() => import('./components/MobileWhatsAppApp'));
@@ -242,7 +249,13 @@ export default function App() {
   });
 
   const [prospectorSubTab, setProspectorSubTab] = useState('buscar');
-  const [selectedCountry, setSelectedCountry] = useState('SV'); // 'SV' | 'DO'
+  const [selectedCountry, setSelectedCountry] = useState('SV'); // 'SV' | 'DO' (controlado por presetConfig.enabledCountries)
+  const [appearanceTheme, setAppearanceTheme] = useState(() => getSavedThemeId());
+  const [showThemeMenu, setShowThemeMenu] = useState(false);
+
+  useEffect(() => {
+    applyAppearanceTheme(appearanceTheme);
+  }, [appearanceTheme]);
   const [presupuestosInitialTab, setPresupuestosInitialTab] = useState('presupuestos');
   const [seoInitialTab, setSeoInitialTab] = useState('seo_geo');
   const [leadForPresupuesto, setLeadForPresupuesto] = useState(null);
@@ -289,6 +302,14 @@ export default function App() {
   const pendingModule4OpenRef = useRef(null);
 
   const presetConfig = useMemo(() => resolveAgencyPresetConfig(agencySettings), [agencySettings]);
+
+  // Mantener selectedCountry sincronizado con los países habilitados en configuración/preset
+  useEffect(() => {
+    const allowed = presetConfig.enabledCountries || ['SV', 'DO'];
+    if (!allowed.includes(selectedCountry)) {
+      setSelectedCountry(presetConfig.defaultCountry || allowed[0] || 'SV');
+    }
+  }, [presetConfig.enabledCountries, presetConfig.defaultCountry, selectedCountry]);
 
   const visibleSidebarModules = useMemo(() => {
     const isAdminUser = currentUser?.rol === 'admin';
@@ -934,26 +955,94 @@ export default function App() {
 
         {/* Right Header Options */}
         <div className="flex items-center gap-3">
-          {/* Country Selector */}
+          {/* Appearance Theme Switcher (4 temas oficiales) */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowThemeMenu((v) => !v)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#131926] border border-slate-800 hover:border-slate-700 text-xs text-slate-300 transition-colors cursor-pointer"
+              title="Cambiar tema de apariencia (4 temas)"
+            >
+              <Palette className="w-3.5 h-3.5 text-orange-400" />
+              <span className="hidden sm:inline font-medium">
+                {APPEARANCE_THEMES.find((t) => t.id === appearanceTheme)?.name || 'Tema'}
+              </span>
+            </button>
+
+            {showThemeMenu && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setShowThemeMenu(false)}
+                />
+                <div className="absolute right-0 mt-2 w-64 rounded-xl bg-[#0f1422] border border-slate-700/80 shadow-2xl p-2 z-50 space-y-1">
+                  <div className="px-2.5 py-1 text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                    Tema de Apariencia
+                  </div>
+                  {APPEARANCE_THEMES.map((theme) => {
+                    const active = appearanceTheme === theme.id;
+                    return (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        onClick={() => {
+                          setAppearanceTheme(theme.id);
+                          setShowThemeMenu(false);
+                        }}
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-left transition-colors ${
+                          active
+                            ? 'bg-orange-600/20 border border-orange-500/40'
+                            : 'hover:bg-slate-800/60 border border-transparent'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex items-center -space-x-1 shrink-0">
+                            {theme.swatches.map((hex, i) => (
+                              <span
+                                key={i}
+                                className="w-3.5 h-3.5 rounded-full border border-slate-600"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-100 truncate">{theme.name}</div>
+                            <div className="text-[10px] text-slate-400 truncate">{theme.subtitle}</div>
+                          </div>
+                        </div>
+                        {active && <Check className="w-3.5 h-3.5 text-orange-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Country Selector (respeta presetConfig.enabledCountries; editable en Ajustes) */}
           <div className="flex items-center bg-[#131926] border border-slate-800 rounded-lg p-0.5 text-xs">
-            <button
-              onClick={() => setSelectedCountry('SV')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-all ${
-                selectedCountry === 'SV' ? 'bg-orange-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>🇸🇻</span>
-              <span>El Salvador</span>
-            </button>
-            <button
-              onClick={() => setSelectedCountry('DO')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-all ${
-                selectedCountry === 'DO' ? 'bg-orange-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span>🇩🇴</span>
-              <span>Rep. Dominicana</span>
-            </button>
+            {(presetConfig.enabledCountries || ['SV', 'DO']).includes('SV') && (
+              <button
+                onClick={() => setSelectedCountry('SV')}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-all ${
+                  selectedCountry === 'SV' ? 'bg-orange-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span>🇸🇻</span>
+                <span>El Salvador</span>
+              </button>
+            )}
+            {(presetConfig.enabledCountries || ['SV', 'DO']).includes('DO') && (
+              <button
+                onClick={() => setSelectedCountry('DO')}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-md font-medium transition-all ${
+                  selectedCountry === 'DO' ? 'bg-orange-600 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <span>🇩🇴</span>
+                <span>Rep. Dominicana</span>
+              </button>
+            )}
           </div>
 
           {/* User Profile & Security */}
@@ -1157,6 +1246,8 @@ export default function App() {
               />
             ) : activeModule === 'crm_portal' ? (
               <CrmPortalModule
+                enabledCountries={presetConfig.enabledCountries}
+                defaultCountry={presetConfig.defaultCountry}
                 onConvertToPresupuesto={(lead) => {
                   setLeadForPresupuesto({
                     id: lead.id,
@@ -1231,6 +1322,8 @@ export default function App() {
               ) : (
                 <GestionRentabilidadModule
                   selectedCountry={selectedCountry}
+                  enabledCountries={presetConfig.enabledCountries}
+                  agencySettings={agencySettings}
                   presupuestoToBill={presupuestoForFactura}
                   onClearPresupuestoToBill={() => setPresupuestoForFactura(null)}
                   onNavigateToPresupuestos={() => {

@@ -17,11 +17,27 @@ export const ALLOWED_PERMS = [
   'presupuestos',
   'desarrollo_prd',
   'seo_motor',
-  'headless_cms'
+  'headless_cms',
+  'playbooks_manual'
 ];
 
 export const SELF_EDITABLE_FIELDS = ['nombre', 'cargo', 'avatar'];
-export const ADMIN_EDITABLE_FIELDS = ['nombre', 'cargo', 'avatar', 'permisos', 'activo', 'costoPorHora'];
+export const ADMIN_EDITABLE_FIELDS = [
+  'nombre',
+  'cargo',
+  'avatar',
+  'permisos',
+  'activo',
+  'costoPorHora',
+  'capacidadSemanalHoras'
+];
+
+function normalizeWeeklyCapacity(val, fallback = 40) {
+  if (val === undefined || val === null || val === '') return fallback;
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(168, num));
+}
 
 // Lista de secretos públicos comprometidos que deben ser revocados automáticamente si aparecen en disco
 const COMPROMISED_TOTP_SECRETS = new Set([
@@ -44,6 +60,7 @@ const defaultUsers = [
     totpEnc: defaultAdminTotpEnc,
     totpPendingEnc: null,
     permisos: ['all'],
+    capacidadSemanalHoras: 40,
     creadoEn: '2026-10-01T00:00:00Z',
     ultimoAcceso: new Date().toISOString()
   }
@@ -68,6 +85,9 @@ export function publicUser(user) {
   } = user;
   return {
     ...safe,
+    ...(user.rol !== 'cliente'
+      ? { capacidadSemanalHoras: normalizeWeeklyCapacity(user.capacidadSemanalHoras, 40) }
+      : {}),
     mfaConfigured: Boolean(user.mfaActivo && user.totpEnc)
   };
 }
@@ -158,7 +178,7 @@ export function getUserByEmail(email) {
   ) || null;
 }
 
-export function createCollaborator({ nombre, email, cargo, permisos = [], costoPorHora = 25 }) {
+export function createCollaborator({ nombre, email, cargo, permisos = [], costoPorHora = 25, capacidadSemanalHoras = 40 }) {
   if (!nombre || typeof nombre !== 'string' || !nombre.trim()) {
     return { error: 'El nombre del colaborador es obligatorio.' };
   }
@@ -196,6 +216,7 @@ export function createCollaborator({ nombre, email, cargo, permisos = [], costoP
     cargo: String(cargo || 'Especialista de Proyecto').trim().slice(0, 120),
     rol: 'colaborador', // Nunca se permite crear 'admin' por API (C-05)
     costoPorHora: Math.max(0, Number(costoPorHora) || 25),
+    capacidadSemanalHoras: normalizeWeeklyCapacity(capacidadSemanalHoras, 40),
     avatar: initials,
     authProvider: 'google',
     mfaActivo: false,
@@ -282,6 +303,9 @@ export function updateUser(id, rawUpdates = {}, allowedFields = SELF_EDITABLE_FI
     if (k === 'avatar' && typeof v === 'string') safeUpdates.avatar = v.trim().slice(0, 10);
     if (k === 'activo' && typeof v === 'boolean') safeUpdates.activo = v;
     if (k === 'costoPorHora' && !Number.isNaN(Number(v))) safeUpdates.costoPorHora = Math.max(0, Number(v));
+    if (k === 'capacidadSemanalHoras' && v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v))) {
+      safeUpdates.capacidadSemanalHoras = normalizeWeeklyCapacity(v, 40);
+    }
     if (k === 'permisos' && Array.isArray(v)) {
       safeUpdates.permisos = v.filter(p => ALLOWED_PERMS.includes(p));
     }

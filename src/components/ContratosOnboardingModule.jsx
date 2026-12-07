@@ -1495,13 +1495,34 @@ export default function ContratosOnboardingModule({ selectedCountry = 'SV', onNa
                         />
                       </div>
 
-                      <div className="flex items-center justify-between mt-3 text-xs">
+                      <div className="flex items-center justify-between mt-3 gap-2 text-xs">
                         <div className="font-mono font-bold text-slate-200">
                           Inversión: ${p.contrato?.totalInversion} USD
                         </div>
-                        <span className="text-[11px] text-orange-400 group-hover:translate-x-1 transition-transform flex items-center gap-1 font-semibold">
-                          Gestionar Proyecto <ChevronRight className="w-3.5 h-3.5" />
-                        </span>
+                        <div className="flex items-center gap-2">
+                          {(isFirmado || p.estado === 'en_desarrollo' || p.estado === 'entregado') && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                window.dispatchEvent(new CustomEvent('goglite_navigate_module', {
+                                  detail: {
+                                    moduleId: 'desarrollo_prd',
+                                    proyectoId: p.id,
+                                    openTemplatesModal: true
+                                  }
+                                }));
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-orange-600/20 hover:bg-orange-600 text-orange-300 hover:text-white border border-orange-500/30 font-semibold text-[11px] transition-colors"
+                              title="Abrir este proyecto en Módulo 4 y aplicar plantilla operativa"
+                            >
+                              Aprovisionar en Módulo 4 →
+                            </button>
+                          )}
+                          <span className="text-[11px] text-orange-400 group-hover:translate-x-1 transition-transform flex items-center gap-1 font-semibold">
+                            Gestionar <ChevronRight className="w-3.5 h-3.5" />
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1552,7 +1573,27 @@ export default function ContratosOnboardingModule({ selectedCountry = 'SV', onNa
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              {(activeProyecto.contrato?.firmaCliente?.firmado || activeProyecto.estado === 'firmado' || activeProyecto.estado === 'en_desarrollo' || activeProyecto.estado === 'entregado') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent('goglite_navigate_module', {
+                      detail: {
+                        moduleId: 'desarrollo_prd',
+                        proyectoId: activeProyecto.id,
+                        openTemplatesModal: true
+                      }
+                    }));
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-orange-600/20 hover:bg-orange-600 text-orange-300 hover:text-white border border-orange-500/40 text-xs font-bold flex items-center gap-1.5 transition-colors"
+                  title="Aprovisionar listas y tareas operativas en Módulo 4"
+                >
+                  <Kanban className="w-3.5 h-3.5" />
+                  <span>Aprovisionar en Módulo 4 →</span>
+                </button>
+              )}
+
               <a
                 href={getPortalUrlForProyecto(activeProyecto)}
                 target="_blank"
@@ -2565,11 +2606,21 @@ export default function ContratosOnboardingModule({ selectedCountry = 'SV', onNa
                   ))}
                 </div>
 
-                {/* Card: Vinculación con las 12 Fases de Desarrollo del Playbook Maestro */}
+                {/* Card: Progreso Dinámico de Tareas & Plantillas Operativas (Módulo 4) */}
                 {(() => {
-                  const tasks = getStoredSprintTasks();
-                  const compCount = tasks.filter(t => t.columna === 'completado').length;
-                  const pctSprint = Math.round((Math.min(compCount, 12) / 12) * 45);
+                  const meta = activeProyecto.seguimiento?.sprintMeta;
+                  const hasMeta = Boolean(meta && Number(meta.totalFasesPlaybook) > 0);
+                  const totalTasks = hasMeta ? Number(meta.totalFasesPlaybook) : 12;
+                  const compCount = hasMeta ? (Number(meta.fasesCompletadasCount) || 0) : 0;
+                  const pctSprint = hasMeta && meta.pctSprintFases !== undefined
+                    ? Number(meta.pctSprintFases)
+                    : Math.round((Math.min(compCount, totalTasks) / Math.max(1, totalTasks)) * 45);
+                  const templateNames = Array.isArray(meta?.templateNames) ? meta.templateNames.filter(Boolean) : [];
+                  const barPct = totalTasks > 0 ? Math.min(100, Math.round((compCount / totalTasks) * 100)) : 0;
+                  const isSignedOrActive = Boolean(
+                    activeProyecto.contrato?.firmaCliente?.firmado ||
+                    ['firmado', 'en_desarrollo', 'entregado'].includes(activeProyecto.estado)
+                  );
                   return (
                     <div className="p-4 rounded-xl bg-[#090d15] border border-slate-800/80 space-y-3 mt-3">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -2578,38 +2629,72 @@ export default function ContratosOnboardingModule({ selectedCountry = 'SV', onNa
                             <Kanban className="w-4 h-4" />
                           </div>
                           <div>
-                            <div className="text-xs font-bold text-white flex items-center gap-2">
-                              <span>Sprint Técnico: 12 Fases del Playbook Maestro Goglite</span>
+                            <div className="text-xs font-bold text-white flex items-center gap-2 flex-wrap">
+                              <span>
+                                {templateNames.length > 0
+                                  ? `Operación en Módulo 4: ${templateNames.join(' · ')}`
+                                  : 'Ejecución Operativa & Entregables (Módulo 4)'}
+                              </span>
                               <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-300 border border-orange-500/30 font-bold">
-                                {compCount} / 12 Fases Listas
+                                {compCount} / {totalTasks} {templateNames.length > 0 ? 'Tareas Listas' : 'Fases Listas'}
                               </span>
                             </div>
                             <div className="text-[11px] text-slate-400">
-                              Al completar tarjetas en el Centro de Desarrollo & PRD (Fase 4), los hitos técnicos avanzan automáticamente.
+                              Al completar tareas en el Centro de Operaciones (Módulo 4), el avance e hitos del SOW se actualizan automáticamente.
                             </div>
                           </div>
                         </div>
 
-                        <div className="text-right shrink-0">
+                        <div className="flex items-center gap-2 shrink-0">
                           <span className="text-xs font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded border border-emerald-500/20">
                             +{pctSprint}% aporte al proyecto
                           </span>
+                          {isSignedOrActive && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                window.dispatchEvent(new CustomEvent('goglite_navigate_module', {
+                                  detail: {
+                                    moduleId: 'desarrollo_prd',
+                                    proyectoId: activeProyecto.id,
+                                    openTemplatesModal: true
+                                  }
+                                }));
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-bold transition-colors"
+                            >
+                              Aprovisionar en Módulo 4 →
+                            </button>
+                          )}
                         </div>
                       </div>
 
-                      {/* Barra de progreso de las 12 fases */}
+                      {/* Barra de progreso dinámica */}
                       <div className="space-y-1">
                         <div className="w-full bg-slate-800/80 rounded-full h-1.5 overflow-hidden">
                           <div
                             className="bg-gradient-to-r from-orange-500 via-amber-400 to-emerald-400 h-1.5 rounded-full transition-all duration-500"
-                            style={{ width: `${(compCount / 12) * 100}%` }}
+                            style={{ width: `${barPct}%` }}
                           />
                         </div>
-                        <div className="flex justify-between text-[10px] font-mono text-slate-500">
-                          <span>Fases 1-4: Wireframes & Identidad</span>
-                          <span>Fases 5-8: Frontend & Integraciones</span>
-                          <span>Fases 9-12: WPO, QA & Entrega</span>
-                        </div>
+                        {templateNames.length > 0 ? (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                            {templateNames.map((tplName, tIdx) => (
+                              <span
+                                key={tIdx}
+                                className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800/90 text-slate-300 border border-slate-700/70"
+                              >
+                                {tplName}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="flex justify-between text-[10px] font-mono text-slate-500">
+                            <span>Inicio & Planificación</span>
+                            <span>Ejecución & Entregables</span>
+                            <span>QA & Entrega Final</span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );

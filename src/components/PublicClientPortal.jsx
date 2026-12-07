@@ -85,11 +85,13 @@ import {
   getCrmLeadsCloud,
   saveCrmLeadCloud,
   getAppStateCloud,
-  saveAppStateCloud
+  saveAppStateCloud,
+  getPublicBrandingCloud
 } from '../services/firestoreSyncService';
 import { GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import WarrantyCountdownTimer from './portal/WarrantyCountdownTimer';
 import GogliteCareCard from './portal/GogliteCareCard';
+import { resolveAgencyPresetConfig } from '../constants/agencyPresets';
 
 function GoogleProtectedCard({
   title,
@@ -342,8 +344,23 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
   useEffect(() => {
     let isMounted = true;
     const fetchRemoteSettings = async () => {
+      // 1. Fuente pública en Firestore (/agency_config/branding_public) — sin 401
       try {
-        const res = await apiClient.get('/api/agency/settings');
+        const cloudBranding = await getPublicBrandingCloud();
+        if (cloudBranding && typeof cloudBranding === 'object' && isMounted) {
+          setAgencyBranding(prev => ({
+            ...prev,
+            ...cloudBranding,
+            logoUrl: cloudBranding.logoUrl || cloudBranding.logoInlineDataUrl || prev.logoUrl,
+            logoDocumentosUrl: cloudBranding.logoDocumentosUrl || prev.logoDocumentosUrl
+          }));
+          return;
+        }
+      } catch (e) {}
+
+      // 2. Fallback a endpoint público de branding (y luego settings si está disponible)
+      try {
+        const res = await apiClient.get('/api/agency/branding');
         const cType = res.headers?.get?.('content-type') || '';
         if (res.ok && cType.includes('application/json')) {
           const data = await res.json();
@@ -352,6 +369,7 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
               ...prev,
               ...data
             }));
+            return;
           }
         }
       } catch (e) {}
@@ -422,6 +440,11 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
   const [carePlanActive, setCarePlanActive] = useState(false);
   const [syncingDrive, setSyncingDrive] = useState(false);
   const [subiendoInsumo, setSubiendoInsumo] = useState(false);
+
+  // Entregables en Vivo (Módulo 4 clientVisibleTasks)
+  const [changeRequestTaskId, setChangeRequestTaskId] = useState(null);
+  const [changeRequestNote, setChangeRequestNote] = useState('');
+  const [savingClientTaskId, setSavingClientTaskId] = useState(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -1670,6 +1693,68 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
     }
   };
 
+  // Aprobar o Solicitar Cambios sobre entregables visibles en el portal (portales/{token})
+  const handleClientTaskDecision = async (taskId, decision, feedbackNote = '') => {
+    const currentTasks = Array.isArray(data?.portalConfig?.clientVisibleTasks)
+      ? data.portalConfig.clientVisibleTasks
+      : [];
+    if (currentTasks.length === 0) return;
+
+    const actorName = data?.lead?.contacto || data?.presupuesto?.cliente?.nombre || 'Cliente';
+    const actorEmail = data?.portalConfig?.clienteAuthEmail || data?.lead?.email || '';
+    const nowIso = new Date().toISOString();
+    const cleanNote = String(feedbackNote || '').trim();
+
+    setSavingClientTaskId(taskId);
+    try {
+      const updatedTasks = currentTasks.map(task => {
+        if (!task || task.id !== taskId) return task;
+        const existingComments = Array.isArray(task.comments)
+          ? task.comments.filter(c => c && c.isInternal !== true && c.visibility !== 'internal')
+          : [];
+        const nextComments = cleanNote
+          ? [
+              ...existingComments,
+              {
+                id: `client-cmt-${Date.now()}`,
+                taskId: task.id,
+                authorName: actorName,
+                authorRole: 'client',
+                visibility: 'client',
+                isInternal: false,
+                body: cleanNote,
+                createdAt: nowIso
+              }
+            ]
+          : existingComments;
+
+        return {
+          ...task,
+          clientApproval: {
+            status: decision,
+            note: cleanNote,
+            by: actorEmail || actorName,
+            updatedAt: nowIso
+          },
+          comments: nextComments
+        };
+      });
+
+      await savePortalUpdates({ clientVisibleTasks: updatedTasks });
+      setChangeRequestTaskId(null);
+      setChangeRequestNote('');
+      showNotification(
+        decision === 'approved'
+          ? '✓ Entregable aprobado y notificado al equipo.'
+          : '✓ Solicitud de cambios enviada al equipo.'
+      );
+    } catch (err) {
+      console.warn('[Portal] Error guardando decisión de entregable:', err);
+    } finally {
+      setSavingClientTaskId(null);
+    }
+  };
+
   // Canvas signature helpers optimizados para pantallas táctiles (Mobile-First)
   const getCoordinates = (e) => {
     const canvas = canvasRef.current;
@@ -2616,32 +2701,43 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
     (Boolean(portalConfig?.fase1Aprobada) && Boolean(portalConfig?.sesionCerradaProtegida))
   );
 
+  const resolvedPortalPreset = resolveAgencyPresetConfig(agencyBranding);
+  const showWarrantyPhase = Boolean(resolvedPortalPreset.portalFeatures?.showWarrantyPhase);
+  const showLiveDeliverables = resolvedPortalPreset.portalFeatures?.showLiveDeliverables !== false;
+
   const steps = [
     { 
       num: 1, 
       title: 'Aprobación 1-Clic', 
-      label: isDocumentosAnterioresProtegidos ? '🔒 Protegido Google' : 'Propuesta VIP', 
+      label: isDocumentosAnterioresProtegidos ? '🔒 Protegido Google' : (showWarrantyPhase ? 'Propuesta VIP' : 'Propuesta Oficial'), 
       done: isFase1Done, 
       unlocked: true,
       isGoogleProtected: isDocumentosAnterioresProtegidos
     },
     { 
       num: 2, 
-      title: 'Contrato SOW', 
-      label: isDocumentosAnterioresProtegidos ? '🔒 Protegido Google' : 'Anticipo 50%', 
+      title: showWarrantyPhase ? 'Contrato SOW' : 'Acuerdo & Inicio', 
+      label: isDocumentosAnterioresProtegidos ? '🔒 Protegido Google' : (showWarrantyPhase ? 'Anticipo 50%' : 'Confirmación'), 
       done: isFase2Done, 
       unlocked: isFase1Done || isFase2Done,
       isGoogleProtected: isDocumentosAnterioresProtegidos
     },
     { 
       num: 3, 
-      title: 'Intake Insumos', 
-      label: portalConfig?.fase3InsumosCompletos ? '✓ Validados' : portalConfig?.clienteConfirmoInsumos ? '⏳ En Revisión' : 'Garantía 10 Días', 
+      title: showWarrantyPhase ? 'Intake Insumos' : 'Documentos', 
+      label: portalConfig?.fase3InsumosCompletos ? '✓ Validados' : portalConfig?.clienteConfirmoInsumos ? '⏳ En Revisión' : (showWarrantyPhase ? 'Garantía 10 Días' : 'Carga Inicial'), 
       done: isFase3Done, 
       unlocked: isFase2Done || isFase3Done || (isFase1Done && isFase2Done)
     },
-    { num: 4, title: 'Liquidación', label: 'Candado de Accesos', done: isFase4Done, unlocked: isFase3Done || isFase4Done || (isFase1Done && isFase2Done && isFase3Done) },
-    { num: 5, title: 'Garantía 30 Días', label: 'Plan CMS $99/mes', done: isFase5Done, unlocked: isFase4Done || isFase5Done || (isFase1Done && isFase2Done && isFase3Done && isFase4Done) }
+    ...(showWarrantyPhase
+      ? [
+          { num: 4, title: 'Liquidación', label: 'Candado de Accesos', done: isFase4Done, unlocked: isFase3Done || isFase4Done || (isFase1Done && isFase2Done && isFase3Done) },
+          { num: 5, title: 'Garantía 30 Días', label: 'Plan CMS $99/mes', done: isFase5Done, unlocked: isFase4Done || isFase5Done || (isFase1Done && isFase2Done && isFase3Done && isFase4Done) }
+        ]
+      : [
+          { num: 4, title: 'Entregables', label: 'Avances en Vivo', done: isFase4Done, unlocked: isFase3Done || isFase4Done || (isFase1Done && isFase2Done) },
+          { num: 5, title: 'Pagos', label: 'Estado de Cuenta', done: isFase5Done, unlocked: isFase3Done || isFase4Done || isFase5Done || (isFase1Done && isFase2Done) }
+        ])
   ];
 
   const handleSelectTab = (st) => {
@@ -4504,54 +4600,74 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
                 </div>
               </div>
 
-              {/* Guía de Insumos Obligatorios a Cargar */}
-              <div className="space-y-3 pt-2">
-                <h3 className="text-xs font-bold uppercase font-mono tracking-wider text-slate-400">
-                  📋 Lista de Materiales Recomendados a Depositar en la Carpeta:
-                </h3>
-                
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                  <div className="p-4 rounded-xl bg-[#111726] border border-slate-800 hover:border-slate-700 transition-colors space-y-2">
-                    <div className="flex items-center gap-2 text-orange-400">
-                      <span className="text-lg">🎨</span>
-                      <span className="font-bold text-white text-xs">1. Logotipo Oficial</span>
-                    </div>
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Formatos vectoriales (<code className="text-orange-300 font-mono">.SVG</code>, <code className="text-orange-300 font-mono">.AI</code>) o imágenes en alta resolución con fondo transparente (<code className="text-orange-300 font-mono">.PNG</code>).
-                    </p>
-                  </div>
+              {/* Guía de Insumos Obligatorios a Cargar (dinámica según servicio contratado) */}
+              {(() => {
+                const serviceText = [
+                  presupuesto?.titulo,
+                  presupuesto?.tipoServicio,
+                  ...(Array.isArray(presupuesto?.items) ? presupuesto.items.map(i => `${i.nombre || ''} ${i.descripcion || ''}`) : [])
+                ].join(' ').toLowerCase();
+                const isAccounting = /contab|fiscal|dgii|iguala|tss|impuest|tributar/.test(serviceText);
+                const isMarketing = /marketing|ads|pauta|publicidad|performance|redes|social|campaña/.test(serviceText);
+                const isLegal = /onapi|marca|s\.r\.l|srl|constituci[oó]n|mercantil/.test(serviceText);
+                const isWeb = /web|sitio|landing|astro|ecommerce|tienda online/.test(serviceText) || (!isAccounting && !isMarketing && !isLegal);
+                let checklistCards = [];
+                if (isWeb && !isAccounting) {
+                  checklistCards = [
+                    { icon: '🎨', accent: 'text-orange-400', title: '1. Logotipo Oficial', desc: 'Formatos vectoriales (.SVG, .AI) o imágenes en alta resolución con fondo transparente (.PNG).' },
+                    { icon: '📸', accent: 'text-sky-400', title: '2. Fotos Seleccionadas', desc: 'Sube tus 20 a 25 mejores fotos reales (establecimiento, flota, equipo, productos o servicios).' },
+                    { icon: '📝', accent: 'text-purple-400', title: '3. Textos & Servicios', desc: 'Completa la Ficha Rápida de abajo (3 min) o sube tu menú/catálogo en PDF.' },
+                    { icon: '🔑', accent: 'text-emerald-400', title: '4. Dominio & Enlaces', desc: 'Indica tu dominio deseado y enlaces en la ficha. No subas contraseñas en documentos sueltos.' }
+                  ];
+                } else if (isAccounting && isMarketing) {
+                  checklistCards = [
+                    { icon: '🏛️', accent: 'text-emerald-400', title: '1. Acta de RNC & Registro Mercantil', desc: 'Copia del acta de RNC, certificado de Registro Mercantil vigente y cédula del representante.' },
+                    { icon: '🧾', accent: 'text-blue-400', title: '2. Facturas NCF & Estados Bancarios', desc: 'Comprobantes de compras (B01/E31), ventas emitidas, estados bancarios (PDF/Excel) y nómina TSS.' },
+                    { icon: '🎨', accent: 'text-purple-400', title: '3. Logotipo & Material Publicitario', desc: 'Logo en alta calidad y fotos/videos reales de tus productos o servicios para las campañas de Ads.' },
+                    { icon: '🔐', accent: 'text-amber-400', title: '4. Accesos DGII & Meta/Google Ads', desc: 'Coordinaremos de forma segura el acceso a Oficina Virtual DGII y Partner en Meta Business / Google.' }
+                  ];
+                } else if (isLegal && !isAccounting) {
+                  checklistCards = [
+                    { icon: '🪪', accent: 'text-emerald-400', title: '1. Cédulas / Pasaportes', desc: 'Documentos de identidad legibles de los socios o del titular solicitante.' },
+                    { icon: '™️', accent: 'text-blue-400', title: '2. Nombre Comercial / Logotipo', desc: '3 opciones de nombre o arte del logotipo en alta resolución para búsqueda en ONAPI.' },
+                    { icon: '📄', accent: 'text-purple-400', title: '3. Objeto Social & Capital', desc: 'Actividad comercial principal, dirección física y distribución de cuotas/capital (S.R.L.).' },
+                    { icon: '✍️', accent: 'text-amber-400', title: '4. Poder de Representación', desc: 'Firma del poder o autorización para gestionar depósitos ante ONAPI, Cámara de Comercio y DGII.' }
+                  ];
+                } else if (isAccounting) {
+                  checklistCards = [
+                    { icon: '🏛️', accent: 'text-emerald-400', title: '1. Acta de RNC & Registro Mercantil', desc: 'Documentos constitutivos, RNC actualizado y régimen tributario (Ordinario o RST).' },
+                    { icon: '🧾', accent: 'text-blue-400', title: '2. Facturas de Compras y Ventas (NCF)', desc: 'Comprobantes fiscales del mes (B01, B02, E31/E32) para preparación de 606, 607 y 608.' },
+                    { icon: '🏦', accent: 'text-purple-400', title: '3. Estados Bancarios & Nómina TSS', desc: 'Estados de cuenta bancarios/tarjetas corporativas (PDF/Excel) y novedades de personal.' },
+                    { icon: '🔐', accent: 'text-amber-400', title: '4. Coordinación de Accesos OFV', desc: 'No subas claves en texto plano; el equipo coordinará el acceso seguro a Oficina Virtual DGII y TSS.' }
+                  ];
+                } else {
+                  checklistCards = [
+                    { icon: '🎨', accent: 'text-blue-400', title: '1. Logotipo & Identidad', desc: 'Logo oficial (.PNG/.SVG), colores de marca y manual o referencias visuales.' },
+                    { icon: '📸', accent: 'text-sky-400', title: '2. Fotos y Videos de Marca', desc: 'Material audiovisual real de tus productos, servicios o equipo para campañas.' },
+                    { icon: '🎯', accent: 'text-purple-400', title: '3. Oferta & Público Objetivo', desc: 'Servicios prioritarios a promocionar, precios de referencia y zonas de cobertura.' },
+                    { icon: '🔗', accent: 'text-emerald-400', title: '4. Acceso de Socio (Meta / Google)', desc: 'Acceso Partner a Meta Business Portfolio, cuenta publicitaria o Google Ads (sin compartir contraseñas).' }
+                  ];
+                }
 
-                  <div className="p-4 rounded-xl bg-[#111726] border border-slate-800 hover:border-slate-700 transition-colors space-y-2">
-                    <div className="flex items-center gap-2 text-sky-400">
-                      <span className="text-lg">📸</span>
-                      <span className="font-bold text-white text-xs">2. Fotos Seleccionadas</span>
+                return (
+                  <div className="space-y-3 pt-2">
+                    <h3 className="text-xs font-bold uppercase font-mono tracking-wider text-slate-400">
+                      📋 Lista de Documentos y Materiales según tu Servicio Contratado:
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                      {checklistCards.map((card, idx) => (
+                        <div key={idx} className="p-4 rounded-xl bg-[#111726] border border-slate-800 hover:border-slate-700 transition-colors space-y-2">
+                          <div className={`flex items-center gap-2 ${card.accent}`}>
+                            <span className="text-lg">{card.icon}</span>
+                            <span className="font-bold text-white text-xs">{card.title}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 leading-relaxed">{card.desc}</p>
+                        </div>
+                      ))}
                     </div>
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Sube tus <strong className="text-slate-200">20 a 25 mejores fotos</strong> reales (establecimiento, flota, servicios o trabajos). Evitar capturas borrosas o carpetas con 80+ fotos sin filtrar.
-                    </p>
                   </div>
-
-                  <div className="p-4 rounded-xl bg-[#111726] border border-slate-800 hover:border-slate-700 transition-colors space-y-2">
-                    <div className="flex items-center gap-2 text-purple-400">
-                      <span className="text-lg">📝</span>
-                      <span className="font-bold text-white text-xs">3. Textos & Servicios</span>
-                    </div>
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Completa la <strong className="text-slate-200">Ficha Rápida de abajo</strong> (3 min) o sube tu menú/catálogo PDF si ya lo tienes armado.
-                    </p>
-                  </div>
-
-                  <div className="p-4 rounded-xl bg-[#111726] border border-slate-800 hover:border-slate-700 transition-colors space-y-2">
-                    <div className="flex items-center gap-2 text-emerald-400">
-                      <span className="text-lg">🔑</span>
-                      <span className="font-bold text-white text-xs">4. Dominio & Enlaces</span>
-                    </div>
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Indica tu dominio deseado y enlaces existentes en la ficha. <strong className="text-slate-200">No subas contraseñas</strong> en documentos sueltos; si se requiere acceso, se coordina de forma segura.
-                    </p>
-                  </div>
-                </div>
-              </div>
+                );
+              })()}
 
               {/* FICHA RÁPIDA DE ONBOARDING (6 CAMPOS KAIZEN - SSOT) */}
               <div className="p-5 sm:p-6 rounded-2xl bg-[#0a0f1c] border border-orange-500/30 space-y-5">
@@ -4936,7 +5052,7 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
         {/* ========================================================================= */}
         {/* FASE 4: LIQUIDACIÓN Y CANDADO DE ACCESOS */}
         {/* ========================================================================= */}
-        {activeTab === 4 && portalConfig?.clienteAutenticado && (
+        {((showWarrantyPhase && activeTab === 4) || (!showWarrantyPhase && activeTab === 5)) && portalConfig?.clienteAutenticado && (
           <div className="space-y-6">
             <div className="rounded-2xl bg-[#0e1320] border border-slate-800 p-6 space-y-6 shadow-xl">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-800 gap-3">
@@ -5282,7 +5398,7 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
         {/* ========================================================================= */}
         {/* FASE 5: GARANTÍA DE 30 DÍAS & CONVERSIÓN A CMS $99/MES */}
         {/* ========================================================================= */}
-        {activeTab === 5 && portalConfig?.clienteAutenticado && (
+        {showWarrantyPhase && activeTab === 5 && portalConfig?.clienteAutenticado && (
           <div className="space-y-6">
 
             {/* Banner Superior de Producción en Vivo & Conexión al CMS */}
@@ -5495,6 +5611,196 @@ export default function PublicClientPortal({ token, onBackToAdmin, agencySetting
               </div>
             )}
           </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* ENTREGABLES Y AVANCES EN VIVO (Sincronizado desde Módulo 4)               */}
+        {/* ========================================================================= */}
+        {showLiveDeliverables &&
+          (showWarrantyPhase || activeTab === 4) &&
+          Array.isArray(portalConfig?.clientVisibleTasks) &&
+          portalConfig.clientVisibleTasks.length > 0 &&
+          !isDocumentosAnterioresProtegidos && (
+          <section className="no-print print:hidden rounded-2xl bg-[#0e1320] border border-slate-800 p-5 sm:p-6 space-y-4 shadow-xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center shrink-0">
+                  <CheckCheck className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm sm:text-base font-bold text-white">
+                    Entregables y Avances en Vivo
+                  </h3>
+                  <p className="text-[11px] text-slate-400">
+                    Revisa el estado real de tus entregables, lee comentarios del equipo y aprueba o solicita ajustes en 1 clic.
+                  </p>
+                </div>
+              </div>
+              <span className="text-[11px] font-mono font-bold px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 self-start sm:self-auto">
+                {portalConfig.clientVisibleTasks.filter(t => t?.statusCategory === 'done' || t?.statusCategory === 'closed').length} / {portalConfig.clientVisibleTasks.length} Completados
+              </span>
+            </div>
+
+            <div className="space-y-3">
+              {portalConfig.clientVisibleTasks.map((task) => {
+                if (!task) return null;
+                const publicComments = (Array.isArray(task.comments) ? task.comments : [])
+                  .filter(c => c && c.isInternal !== true && c.visibility !== 'internal');
+                const approvalStatus = task.clientApproval?.status || null;
+                const isDone = task.statusCategory === 'done' || task.statusCategory === 'closed';
+                const isActive = task.statusCategory === 'active';
+                const isEditingChanges = changeRequestTaskId === task.id;
+                const isSavingThis = savingClientTaskId === task.id;
+
+                return (
+                  <article
+                    key={task.id}
+                    className="p-4 rounded-xl bg-[#131929] border border-slate-800 hover:border-slate-700 transition-colors space-y-3"
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {task.listName && (
+                            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                              {task.listName}
+                            </span>
+                          )}
+                          <span
+                            className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${
+                              isDone
+                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                : isActive
+                                ? 'bg-sky-500/15 text-sky-300 border-sky-500/30'
+                                : 'bg-slate-800 text-slate-400 border-slate-700'
+                            }`}
+                          >
+                            {task.statusLabel || (isDone ? 'Completado' : isActive ? 'En Progreso' : 'Pendiente')}
+                          </span>
+                          {task.dueDate && (
+                            <span className="text-[10px] font-mono text-slate-400 flex items-center gap-1">
+                              <Calendar className="w-3 h-3 text-slate-500" />
+                              <span>{task.dueDate}</span>
+                            </span>
+                          )}
+                          {approvalStatus === 'approved' && (
+                            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                              ✓ Aprobado por Cliente
+                            </span>
+                          )}
+                          {approvalStatus === 'changes_requested' && (
+                            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                              ⚠ Cambios Solicitados
+                            </span>
+                          )}
+                        </div>
+                        <h4 className="text-xs sm:text-sm font-bold text-white">
+                          {task.title}
+                        </h4>
+                        {task.description && (
+                          <p className="text-xs text-slate-400 leading-relaxed">
+                            {task.description}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isSavingThis}
+                          onClick={() => handleClientTaskDecision(task.id, 'approved')}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors border ${
+                            approvalStatus === 'approved'
+                              ? 'bg-emerald-600 text-white border-emerald-500'
+                              : 'bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border-emerald-500/30'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{approvalStatus === 'approved' ? 'Aprobado' : 'Aprobar'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSavingThis}
+                          onClick={() => {
+                            if (isEditingChanges) {
+                              setChangeRequestTaskId(null);
+                              setChangeRequestNote('');
+                            } else {
+                              setChangeRequestTaskId(task.id);
+                              setChangeRequestNote(task.clientApproval?.note || '');
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>Solicitar Cambios</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {isEditingChanges && (
+                      <div className="p-3 rounded-lg bg-[#0a0e18] border border-amber-500/30 space-y-2">
+                        <textarea
+                          rows={2}
+                          value={changeRequestNote}
+                          onChange={(e) => setChangeRequestNote(e.target.value)}
+                          placeholder="Describe brevemente los cambios o ajustes que necesitas en este entregable..."
+                          className="w-full bg-[#131929] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
+                        />
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setChangeRequestTaskId(null);
+                              setChangeRequestNote('');
+                            }}
+                            className="px-3 py-1 rounded-lg bg-slate-800 text-slate-300 text-xs"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSavingThis}
+                            onClick={() => handleClientTaskDecision(task.id, 'changes_requested', changeRequestNote)}
+                            className="px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold"
+                          >
+                            Enviar Solicitud
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {publicComments.length > 0 && (
+                      <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                        <div className="text-[10px] font-mono uppercase text-slate-500 font-bold">
+                          Comentarios Públicos ({publicComments.length})
+                        </div>
+                        <div className="space-y-1.5">
+                          {publicComments.map((cmt, cIdx) => (
+                            <div
+                              key={cmt.id || cIdx}
+                              className="p-2 rounded-lg bg-[#0b101b] border border-slate-800/80 text-xs flex flex-col gap-0.5"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                                <span className={cmt.authorRole === 'client' ? 'text-amber-300 font-bold' : 'text-cyan-300 font-bold'}>
+                                  {cmt.authorName || 'Equipo'}
+                                </span>
+                                {cmt.createdAt && (
+                                  <span className="text-slate-500">
+                                    {String(cmt.createdAt).slice(0, 10)}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-slate-300 text-xs">{cmt.body}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </section>
         )}
 
       </main>

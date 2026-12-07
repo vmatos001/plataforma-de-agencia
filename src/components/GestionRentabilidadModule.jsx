@@ -48,6 +48,8 @@ import {
   getProyectosCloud, 
   getPresupuestosCloud, 
   getCrmLeadsCloud,
+  getWorkTimeEntriesCloud,
+  subscribeWorkTimeEntriesCloud,
   isExcludedProyecto,
   isExcludedPresupuesto
 } from '../services/firestoreSyncService';
@@ -303,6 +305,54 @@ export function getPeriodLabel(period) {
   return 'Histórico Completo';
 }
 
+function mapWorkTimeEntryToFinanzas(entry, proyectosList = [], defaultCostoHora = 20) {
+  if (!entry || !entry.id) return null;
+  const minutes = Number(entry.minutes) || 0;
+  const horas = entry.horas !== undefined
+    ? Number(entry.horas)
+    : Number((minutes / 60).toFixed(2));
+  const costoHora = Number(entry.hourlyCostSnapshot ?? entry.costoHora ?? defaultCostoHora) || defaultCostoHora;
+  const matchedProj = (Array.isArray(proyectosList) ? proyectosList : []).find(
+    p => p && p.id === entry.proyectoId
+  );
+  const cliente =
+    entry.cliente ||
+    entry.proyectoNombre ||
+    matchedProj?.cliente?.empresa ||
+    matchedProj?.cliente?.nombre ||
+    'Proyecto Activo';
+  return {
+    id: String(entry.id),
+    proyectoId: entry.proyectoId || '',
+    taskId: entry.taskId || '',
+    cliente,
+    concepto: entry.note || entry.description || entry.concepto || entry.taskTitle || 'Registro de tiempo (Módulo 4)',
+    responsable: entry.userName || entry.responsable || 'Colaborador',
+    userId: entry.userId || '',
+    fecha: String(entry.date || entry.createdAt || new Date().toISOString()).slice(0, 10),
+    horas: Number.isFinite(horas) ? horas : 0,
+    costoHora,
+    billable: entry.billable !== undefined ? Boolean(entry.billable) : true,
+    origen: 'modulo4_work_time_entries'
+  };
+}
+
+function mergeFinanzasAndWorkTimeEntries(finanzasEntries = [], workEntries = []) {
+  const byId = new Map();
+  for (const t of (Array.isArray(finanzasEntries) ? finanzasEntries : [])) {
+    if (t && t.id) byId.set(String(t.id), t);
+  }
+  for (const w of (Array.isArray(workEntries) ? workEntries : [])) {
+    if (!w || !w.id) continue;
+    const key = String(w.id);
+    const existing = byId.get(key);
+    byId.set(key, existing ? { ...existing, ...w } : w);
+  }
+  return Array.from(byId.values()).sort((a, b) =>
+    String(b.fecha || '').localeCompare(String(a.fecha || ''))
+  );
+}
+
 /**
  * Cálculo dinámico de KPIs de P&L filtrados por período y mercado
  */
@@ -348,7 +398,9 @@ export function computeKpiMetrics(rawState, period = 'este_mes', market = 'ALL')
   const horasRealesTotales = timeEntriesPeriodo.reduce((acc, t) => acc + (Number(t.horas) || 0), 0);
   const horasTotalesFacturas = facturasPeriodo.reduce((acc, f) => acc + (Number(f.horasInvertidasEstimadas) || 10), 0);
   const horasTotales = horasRealesTotales > 0 ? horasRealesTotales : (facturasPeriodo.length > 0 ? horasTotalesFacturas : 0);
-  const costeManoObraTotal = horasTotales * costoHora;
+  const costeManoObraTotal = horasRealesTotales > 0
+    ? Number(timeEntriesPeriodo.reduce((acc, t) => acc + (Number(t.horas) || 0) * (Number(t.costoHora) || costoHora), 0).toFixed(2))
+    : horasTotales * costoHora;
 
   const totalCostosReales = totalGastosOperativos + costeManoObraTotal;
   const beneficioNetoReal = totalFacturado - totalCostosReales;
@@ -463,7 +515,11 @@ function computeFinanzasSummary(rawState) {
     const horasEstimadas = Number(primaryFac.horasInvertidasEstimadas) || 10;
     const horasInvertidas = horasRegistradas > 0 ? horasRegistradas : horasEstimadas;
 
-    const costeHoras = Number((horasInvertidas * costoHora).toFixed(2));
+    const costeHorasReales = entriesProj.reduce(
+      (acc, t) => acc + (Number(t.horas) || 0) * (Number(t.costoHora) || costoHora),
+      0
+    );
+    const costeHoras = Number((horasRegistradas > 0 ? costeHorasReales : (horasEstimadas * costoHora)).toFixed(2));
     const costeTotalProyecto = Number((gastosProyecto + costeHoras).toFixed(2));
     const precioVenta = groupFacturas.reduce((acc, f) => acc + (Number(f.total) || 0), 0);
     const cobrado = groupFacturas.reduce((acc, f) => acc + (Number(f.montoCobrado) || 0), 0);
@@ -509,7 +565,12 @@ function computeFinanzasSummary(rawState) {
   const horasRealesTotales = Number(timeEntries.reduce((acc, t) => acc + (Number(t.horas) || 0), 0).toFixed(2));
   const horasTotalesProyectos = Number(proyectosRentabilidad.reduce((acc, p) => acc + p.horasInvertidas, 0).toFixed(2));
   const horasTotales = Math.max(horasRealesTotales, horasTotalesProyectos);
-  const costeManoObraTotal = horasTotales * costoHora;
+  const costeManoObraRealSum = timeEntries.reduce(
+    (acc, t) => acc + (Number(t.horas) || 0) * (Number(t.costoHora) || costoHora),
+    0
+  );
+  const costeManoObraProyectosSum = proyectosRentabilidad.reduce((acc, p) => acc + (Number(p.costeHoras) || 0), 0);
+  const costeManoObraTotal = Number(Math.max(costeManoObraRealSum, costeManoObraProyectosSum).toFixed(2));
 
   const totalCostosReales = totalGastosOperativos + costeManoObraTotal;
   const beneficioBruto = totalFacturado - totalGastosOperativos;
@@ -1659,10 +1720,15 @@ export function CorporateInvoiceDocument({ invoice, configuracion = DEFAULT_CONF
 
 export default function GestionRentabilidadModule({
   selectedCountry = 'SV',
+  enabledCountries = ['SV', 'DO'],
+  agencySettings = null,
   presupuestoToBill,
   onClearPresupuestoToBill,
   onNavigateToPresupuestos
 }) {
+  const showSV = Array.isArray(enabledCountries) && enabledCountries.includes('SV');
+  const showDO = Array.isArray(enabledCountries) && enabledCountries.includes('DO');
+  const singleCountryOnly = Array.isArray(enabledCountries) && enabledCountries.length === 1 ? enabledCountries[0] : null;
   // 1. Estado en memoria sincronizado 100% con Cloud Firestore
   const [finanzasState, setFinanzasState] = useState(INITIAL_SEED_STATE);
   const [isCloudLoaded, setIsCloudLoaded] = useState(false);
@@ -1671,18 +1737,18 @@ export default function GestionRentabilidadModule({
 
   // 1. Filtros Ejecutivos de KPIs Superiores (Período & Mercado)
   const [kpiPeriod, setKpiPeriod] = useState('este_mes'); // 'este_mes' | 'mes_anterior' | 'trimestre' | 'anio' | 'historico'
-  const [kpiMarket, setKpiMarket] = useState('ALL'); // 'ALL' | 'SV' | 'DO'
+  const [kpiMarket, setKpiMarket] = useState(singleCountryOnly || 'ALL'); // 'ALL' | 'SV' | 'DO'
 
   // 2. Filtros Contextuales por Pestaña
   // Pestaña 'resumen' (Rentabilidad Unitaria)
   const [resumenSearch, setResumenSearch] = useState('');
   const [resumenMarginFilter, setResumenMarginFilter] = useState('ALL'); // 'ALL' | 'healthy' | 'warning'
-  const [resumenCountry, setResumenCountry] = useState('ALL'); // 'ALL' | 'SV' | 'DO'
+  const [resumenCountry, setResumenCountry] = useState(singleCountryOnly || 'ALL'); // 'ALL' | 'SV' | 'DO'
 
   // Pestaña 'facturas' (Facturas & Proformas)
   const [facturaSearch, setFacturaSearch] = useState('');
   const [facturaStatus, setFacturaStatus] = useState('ALL'); // 'ALL' | 'cobrada' | 'parcial' | 'pendiente'
-  const [facturaCountry, setFacturaCountry] = useState('ALL'); // 'ALL' | 'SV' | 'DO' | 'US'
+  const [facturaCountry, setFacturaCountry] = useState(singleCountryOnly || 'ALL'); // 'ALL' | 'SV' | 'DO' | 'US'
   const [facturaClientFilter, setFacturaClientFilter] = useState(null); // { nombre: string, facturaId?: string, proyectoId?: string, presupuestoId?: string } | null
 
   // Pestaña 'gastos' (Gastos Operativos)
@@ -1789,6 +1855,8 @@ export default function GestionRentabilidadModule({
   });
 
   // Time Tracking State
+  const [workTimeEntries, setWorkTimeEntries] = useState([]);
+  const [m4Proyectos, setM4Proyectos] = useState([]);
   const [newTimeModalOpen, setNewTimeModalOpen] = useState(false);
   const [newTimeForm, setNewTimeForm] = useState({
     proyectoId: '',
@@ -1877,13 +1945,19 @@ export default function GestionRentabilidadModule({
     }
   }, [finanzasState, isCloudLoaded]);
 
-  // Cargar datos retrospectivos de Módulos 1, 2 y 3 + sincronizar con Firestore Cloud y backend
+  // Cargar datos retrospectivos de Módulos 1, 2 y 3 + sincronizar con Firestore Cloud, work_time_entries y backend
   useEffect(() => {
     loadRetrospectiveModules();
     fetchFinanzasFromBackend();
     (async () => {
       try {
-        const cloudFin = await getAppStateCloud('finanzas_v1');
+        const [cloudFin, cloudWorkEntries] = await Promise.all([
+          getAppStateCloud('finanzas_v1'),
+          getWorkTimeEntriesCloud().catch(() => [])
+        ]);
+        if (Array.isArray(cloudWorkEntries) && cloudWorkEntries.length > 0) {
+          setWorkTimeEntries(cloudWorkEntries);
+        }
         if (cloudFin && typeof cloudFin === 'object') {
           const loadedTimes = Array.isArray(cloudFin.timeEntries) && cloudFin.timeEntries.length > 0
             ? cloudFin.timeEntries
@@ -1908,6 +1982,16 @@ export default function GestionRentabilidadModule({
         setIsCloudLoaded(true);
       }
     })();
+
+    const unsubscribeWorkTime = subscribeWorkTimeEntriesCloud((entries) => {
+      if (Array.isArray(entries)) {
+        setWorkTimeEntries(entries);
+      }
+    });
+
+    return () => {
+      unsubscribeWorkTime();
+    };
   }, []);
 
   const loadRetrospectiveModules = async () => {
@@ -1924,6 +2008,7 @@ export default function GestionRentabilidadModule({
       setM2CrmLeads(parsedM2);
 
       const parsedProjs = Array.isArray(cloudProjs) ? cloudProjs : [];
+      setM4Proyectos(parsedProjs);
 
       // Auto-importar presupuestos aceptados/aprobados del Módulo 3 y asegurar dos facturas por hito (Anticipo 50% + Saldo 50%)
       setFinanzasState(prev => {
@@ -2185,14 +2270,25 @@ export default function GestionRentabilidadModule({
     }
   };
 
+  const mergedFinanzasState = useMemo(() => {
+    const defaultCosto = Number(finanzasState?.configuracion?.costoHoraInterno) || 20;
+    const mappedWorkEntries = (Array.isArray(workTimeEntries) ? workTimeEntries : [])
+      .map(entry => mapWorkTimeEntryToFinanzas(entry, m4Proyectos, defaultCosto))
+      .filter(Boolean);
+    return {
+      ...finanzasState,
+      timeEntries: mergeFinanzasAndWorkTimeEntries(finanzasState?.timeEntries || [], mappedWorkEntries)
+    };
+  }, [finanzasState, workTimeEntries, m4Proyectos]);
+
   // Calcular resumen reactivo en 0ms
-  const data = useMemo(() => computeFinanzasSummary(finanzasState), [finanzasState]);
+  const data = useMemo(() => computeFinanzasSummary(mergedFinanzasState), [mergedFinanzasState]);
   const { kpis, facturas, gastos, timeEntries, proyectosRentabilidad, configuracion } = data;
 
   // KPIs reactivos ejecutivos filtrados por período temporal y mercado
   const kpiDerived = useMemo(() => {
-    return computeKpiMetrics(finanzasState, kpiPeriod, kpiMarket);
-  }, [finanzasState, kpiPeriod, kpiMarket]);
+    return computeKpiMetrics(mergedFinanzasState, kpiPeriod, kpiMarket);
+  }, [mergedFinanzasState, kpiPeriod, kpiMarket]);
 
   // Autocompletar formulario de Nueva Factura al elegir un origen de M1, M2 o M3
   const handleSelectImportSource = (value) => {
@@ -3368,27 +3464,33 @@ export default function GestionRentabilidadModule({
         <div className="flex flex-wrap items-center gap-2">
           {/* Market Segment */}
           <div className="flex items-center bg-[#131926] border border-slate-800 rounded-lg p-0.5 text-xs">
-            <button
-              onClick={() => setKpiMarket('ALL')}
-              className={`px-2.5 py-1 rounded-md transition-colors ${kpiMarket === 'ALL' ? 'bg-orange-600 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
-              title="Consolidado Global"
-            >
-              Global
-            </button>
-            <button
-              onClick={() => setKpiMarket('SV')}
-              className={`px-2.5 py-1 rounded-md transition-colors ${kpiMarket === 'SV' ? 'bg-orange-600 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
-              title="Filtrar por El Salvador"
-            >
-              🇸🇻 SV
-            </button>
-            <button
-              onClick={() => setKpiMarket('DO')}
-              className={`px-2.5 py-1 rounded-md transition-colors ${kpiMarket === 'DO' ? 'bg-orange-600 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
-              title="Filtrar por República Dominicana"
-            >
-              🇩🇴 DO
-            </button>
+            {!singleCountryOnly && (
+              <button
+                onClick={() => setKpiMarket('ALL')}
+                className={`px-2.5 py-1 rounded-md transition-colors ${kpiMarket === 'ALL' ? 'bg-orange-600 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+                title="Consolidado Global"
+              >
+                Global
+              </button>
+            )}
+            {showSV && (
+              <button
+                onClick={() => setKpiMarket('SV')}
+                className={`px-2.5 py-1 rounded-md transition-colors ${kpiMarket === 'SV' ? 'bg-orange-600 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+                title="Filtrar por El Salvador"
+              >
+                🇸🇻 SV
+              </button>
+            )}
+            {showDO && (
+              <button
+                onClick={() => setKpiMarket('DO')}
+                className={`px-2.5 py-1 rounded-md transition-colors ${kpiMarket === 'DO' ? 'bg-orange-600 text-white font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+                title="Filtrar por República Dominicana"
+              >
+                🇩🇴 DO
+              </button>
+            )}
           </div>
 
           {/* Period Segment */}

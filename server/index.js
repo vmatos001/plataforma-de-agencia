@@ -1,6 +1,6 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import { getLeads, saveLeads, getSettings, saveSettings, getSearches, saveSearch } from './services/storage.js';
 import { searchGoogleSERP, searchGooglePlaces } from './services/scraper.js';
 import { enrichDomain } from './services/enricher.js';
@@ -138,7 +138,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 
-dotenv.config();
+// dotenv ya cargado en línea 1 via import 'dotenv/config'
 
 // Initialize Neon Database if DATABASE_URL is set
 initDb().catch(e => console.warn('[DB] Fallback a local JSON:', e.message));

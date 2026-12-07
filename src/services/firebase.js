@@ -1,20 +1,45 @@
 import { initializeApp } from 'firebase/app';
-import { getFirestore, doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore';
-import { getAuth, signInAnonymously, onAuthStateChanged, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
+import { getFirestore, connectFirestoreEmulator, doc, getDoc, setDoc, collection, getDocs } from 'firebase/firestore';
+import { getAuth, connectAuthEmulator, signInAnonymously, onAuthStateChanged, GoogleAuthProvider, signInWithPopup } from 'firebase/auth';
 import { getStorage } from 'firebase/storage';
 
+const env =
+  (typeof import.meta !== 'undefined' && import.meta.env)
+    ? import.meta.env
+    : (typeof process !== 'undefined' && process.env ? process.env : {});
+
 const firebaseConfig = {
-  apiKey: "AIzaSyAZifkGcuDk3gwP4H8tyT0DKEGDiF7obrY",
-  authDomain: "goglite-agency.firebaseapp.com",
-  projectId: "goglite-agency",
-  storageBucket: "goglite-agency.firebasestorage.app",
-  messagingSenderId: "203131738358"
+  apiKey: env.VITE_FIREBASE_API_KEY || "AIzaSyAZifkGcuDk3gwP4H8tyT0DKEGDiF7obrY",
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || "goglite-agency.firebaseapp.com",
+  projectId: env.VITE_FIREBASE_PROJECT_ID || "goglite-agency",
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || "goglite-agency.firebasestorage.app",
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || "203131738358",
+  ...(env.VITE_FIREBASE_APP_ID ? { appId: env.VITE_FIREBASE_APP_ID } : {})
 };
+
+export const IS_FIREBASE_EMULATOR = env.VITE_USE_FIREBASE_EMULATORS === 'true';
 
 export const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
+
+let emulatorsConnected = Boolean(globalThis.__gogliteEmulatorsConnected);
+
+if (IS_FIREBASE_EMULATOR && !emulatorsConnected) {
+  emulatorsConnected = true;
+  globalThis.__gogliteEmulatorsConnected = true;
+  try {
+    connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  } catch (err) {
+    console.warn('[Firebase Emulator] Firestore ya conectado o no disponible:', err?.message || err);
+  }
+  try {
+    connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  } catch (err) {
+    console.warn('[Firebase Emulator] Auth ya conectado o no disponible:', err?.message || err);
+  }
+}
 
 export function ensureAuth() {
   if (auth.currentUser && !auth.currentUser.isAnonymous) {

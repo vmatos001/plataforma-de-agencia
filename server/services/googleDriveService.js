@@ -68,9 +68,18 @@ async function getAccessToken() {
 export async function getDriveStatus() {
   const token = await getAccessToken();
   if (!token) {
+    if (AGENCY_DRIVE_GAS_WEBHOOK) {
+      return {
+        connected: true,
+        mode: 'apps_script',
+        account: AGENCY_DRIVE_ACCOUNT || 'sitesgoglite@gmail.com',
+        displayName: AGENCY_DRIVE_ACCOUNT || 'Bóveda Drive (Apps Script)',
+        message: 'Conectado mediante Google Apps Script Web App'
+      };
+    }
     return {
       connected: false,
-      account: 'sitesgoglite@gmail.com',
+      account: AGENCY_DRIVE_ACCOUNT || 'sitesgoglite@gmail.com',
       message: 'Credenciales de Google Drive no disponibles en este host'
     };
   }
@@ -164,8 +173,8 @@ export async function uploadTextFile(token, name, content, mimeType = 'text/plai
   return await res.json();
 }
 
-export const AGENCY_DRIVE_ACCOUNT = 'sitesgoglite@gmail.com';
-export const AGENCY_DRIVE_GAS_WEBHOOK = 'https://script.google.com/macros/s/AKfycbz2qqnBdelAif_BvpwkFCk-0WZ1b2fgiPaPVT3EK0mSyN0jboo_XBdZQL5OCP1rHLT0sw/exec';
+export const AGENCY_DRIVE_ACCOUNT = process.env.AGENCY_DRIVE_ACCOUNT || 'sitesgoglite@gmail.com';
+export const AGENCY_DRIVE_GAS_WEBHOOK = process.env.AGENCY_DRIVE_GAS_WEBHOOK || 'https://script.google.com/macros/s/AKfycbz2qqnBdelAif_BvpwkFCk-0WZ1b2fgiPaPVT3EK0mSyN0jboo_XBdZQL5OCP1rHLT0sw/exec';
 
 /**
  * Comparte la carpeta creada en la cuenta de la agencia (sitesgoglite@gmail.com)

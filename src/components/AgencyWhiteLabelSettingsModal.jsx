@@ -43,6 +43,19 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../services/apiClient';
 import { DEFAULT_AGENCY_BRANDING, DEFAULT_COUNTRY_PROFILES } from '../constants/defaultAgencyBranding';
+import {
+  AGENCY_PRESETS,
+  MODULE_IDS,
+  DEFAULT_MODULES_CONFIG,
+  resolveAgencyPresetConfig
+} from '../constants/agencyPresets';
+import { SYSTEM_WORK_TEMPLATES } from '../constants/workTemplates';
+import {
+  savePublicBrandingCloud,
+  saveWorkspaceSettingsCloud,
+  saveTeamMemberCloud,
+  deleteTeamMemberCloud
+} from '../services/firestoreSyncService';
 
 export const DEFAULT_SERVICES = [
   {
@@ -130,6 +143,80 @@ export const DEFAULT_SERVICES = [
   }
 ];
 
+function mapStarterServiceToCatalog(starter, presetLabel, tasaCambioDop = 60) {
+  const usd = Number(starter.precioBase) || 0;
+  const isMonthly = starter.recurrencia === 'mensual';
+  return {
+    id: starter.id || `srv-${Date.now()}`,
+    nombre: starter.nombre || 'Servicio de Agencia',
+    categoria: presetLabel || 'Servicios Generales',
+    precioUSD: usd,
+    precioDOP: Math.round(usd * (Number(tasaCambioDop) || 60)),
+    tipoCobro: isMonthly ? 'mensual' : 'proyecto',
+    anticipoPorcentaje: isMonthly ? 100 : 50,
+    descripcion: starter.descripcion || '',
+    entregables: starter.descripcion ? [starter.descripcion] : [],
+    defaultTemplateId: starter.defaultTemplateId || ''
+  };
+}
+
+function buildSafeBrandingPublicPayload(form) {
+  const rawLogo = String(form.logoUrl || '');
+  const safeLogoUrl = rawLogo.length <= 1000 ? rawLogo : '';
+  const logoInlineDataUrl = rawLogo.length > 1000 ? rawLogo : (form.logoInlineDataUrl || '');
+  return {
+    nombreAgencia: form.nombreAgencia || 'Goglite Digital Hub',
+    agencyName: String(form.nombreAgencia || 'Goglite Digital Hub').slice(0, 200),
+    eslogan: form.eslogan || '',
+    logoUrl: safeLogoUrl,
+    ...(logoInlineDataUrl ? { logoInlineDataUrl } : {}),
+    logoDocumentosUrl: form.logoDocumentosUrl || '',
+    portadaPropuestaUrl: form.portadaPropuestaUrl || '',
+    colorPrimario: String(form.colorPrimario || '#FF6B00').slice(0, 50),
+    primaryColor: String(form.colorPrimario || '#FF6B00').slice(0, 50),
+    colorSecundario: String(form.colorSecundario || '#1E293B').slice(0, 50),
+    secondaryColor: String(form.colorSecundario || '#1E293B').slice(0, 50),
+    dominioWeb: form.dominioWeb || '',
+    emailContacto: form.emailContacto || '',
+    emailFacturacion: form.emailFacturacion || '',
+    telefonoWhatsapp: form.telefonoWhatsapp || '',
+    telefonoFijo: form.telefonoFijo || '',
+    perfilesPais: form.perfilesPais || DEFAULT_COUNTRY_PROFILES,
+    telefonoWhatsappDO: form.telefonoWhatsappDO || '',
+    telefonoFijoDO: form.telefonoFijoDO || '',
+    ubicacionDO: form.ubicacionDO || '',
+    telefonoWhatsappSV: form.telefonoWhatsappSV || '',
+    telefonoFijoSV: form.telefonoFijoSV || '',
+    ubicacionSV: form.ubicacionSV || '',
+    direccionFisica: form.direccionFisica || '',
+    ubicacionPrincipal: form.ubicacionPrincipal || '',
+    marcaBlancaActiva: Boolean(form.marcaBlancaActiva),
+    paisesOperacion: Array.isArray(form.paisesOperacion) ? form.paisesOperacion : ['SV', 'DO', 'US'],
+    monedaDefecto: form.monedaDefecto || 'USD',
+    tasaCambioDop: Number(form.tasaCambioDop) || 60,
+    tasaCambioEur: Number(form.tasaCambioEur) || 0.92,
+    presetId: form.presetId || 'web_dev',
+    terminology: form.terminology || AGENCY_PRESETS.web_dev.terminology,
+    ...(form.portalFeatures ? { portalFeatures: form.portalFeatures } : {}),
+    ...(Array.isArray(form.enabledCountries) ? { enabledCountries: form.enabledCountries } : {})
+  };
+}
+
+function buildSafeWorkspaceSettingsPayload(form) {
+  const { id: _omitId, mcpAgentKey: _omitMcp, ...rest } = form || {};
+  const rawLogo = String(rest.logoUrl || '');
+  const safeLogoUrl = rawLogo.length <= 1000 ? rawLogo : '';
+  const logoInlineDataUrl = rawLogo.length > 1000 ? rawLogo : (rest.logoInlineDataUrl || '');
+  return {
+    ...rest,
+    agencyName: String(rest.nombreAgencia || 'Goglite Digital Hub').slice(0, 200),
+    primaryColor: String(rest.colorPrimario || '#FF6B00').slice(0, 50),
+    secondaryColor: String(rest.colorSecundario || '#1E293B').slice(0, 50),
+    logoUrl: safeLogoUrl,
+    ...(logoInlineDataUrl ? { logoInlineDataUrl } : {})
+  };
+}
+
 export default function AgencyWhiteLabelSettingsModal({
   isOpen,
   onClose,
@@ -139,11 +226,13 @@ export default function AgencyWhiteLabelSettingsModal({
   onCreateCollaborator,
   onDeleteCollaborator
 }) {
+  const initialPreset = resolveAgencyPresetConfig(agencySettings);
   const [form, setForm] = useState({
     nombreAgencia: 'Goglite Digital Hub',
     eslogan: 'Suite Integral de Crecimiento Digital & Desarrollo Web Antigravity',
     logoUrl: '',
     logoDocumentosUrl: '',
+    portadaPropuestaUrl: '',
     colorPrimario: '#FF6B00',
     colorSecundario: '#1E293B',
     dominioWeb: 'goglite.com',
@@ -167,6 +256,12 @@ export default function AgencyWhiteLabelSettingsModal({
     tasaCambioEur: 0.92,
     mcpAgentKey: '',
     mcpAgentKeyMasked: '',
+    presetId: initialPreset.presetId,
+    modules: initialPreset.modules,
+    module4Extensions: initialPreset.module4Extensions,
+    defaultTemplateIds: initialPreset.defaultTemplateIds,
+    terminology: initialPreset.terminology,
+    starterServices: initialPreset.starterServices,
     serviciosOficiales: DEFAULT_SERVICES,
     apisIntegraciones: {
       googleSiteKitConnected: true,
@@ -178,6 +273,7 @@ export default function AgencyWhiteLabelSettingsModal({
     }
   });
 
+  const [presetAppliedNotice, setPresetAppliedNotice] = useState('');
   const [activeTab, setActiveTab] = useState('branding'); 
   // 'branding' | 'colaboradores' | 'contacto' | 'paises' | 'apis' | 'servicios'
 
@@ -196,7 +292,8 @@ export default function AgencyWhiteLabelSettingsModal({
     tipoCobro: 'proyecto',
     anticipoPorcentaje: 50,
     descripcion: '',
-    entregablesText: ''
+    entregablesText: '',
+    defaultTemplateId: ''
   });
   
   const [saving, setSaving] = useState(false);
@@ -210,7 +307,8 @@ export default function AgencyWhiteLabelSettingsModal({
     cargo: 'Desarrollador Web Antigravity',
     rol: 'colaborador',
     costoPorHora: 25,
-    permisos: ['desarrollo_prd', 'seo_motor', 'headless_cms']
+    capacidadSemanalHoras: 40,
+    permisos: ['desarrollo_prd', 'seo_motor', 'headless_cms', 'playbooks_manual']
   });
   const [colabSuccess, setColabSuccess] = useState(false);
 
@@ -427,9 +525,19 @@ export default function AgencyWhiteLabelSettingsModal({
         }
       };
 
+      const resolvedPreset = resolveAgencyPresetConfig(agencySettings);
+
       setForm(prev => ({
         ...prev,
         ...agencySettings,
+        presetId: resolvedPreset.presetId,
+        modules: resolvedPreset.modules,
+        module4Extensions: resolvedPreset.module4Extensions,
+        portalFeatures: resolvedPreset.portalFeatures,
+        enabledCountries: resolvedPreset.enabledCountries,
+        defaultTemplateIds: resolvedPreset.defaultTemplateIds,
+        terminology: resolvedPreset.terminology,
+        starterServices: resolvedPreset.starterServices,
         perfilesPais: mergedProfiles,
         telefonoWhatsappDO: mergedProfiles.DO.telefonoWhatsapp,
         telefonoFijoDO: mergedProfiles.DO.telefonoFijo,
@@ -437,8 +545,9 @@ export default function AgencyWhiteLabelSettingsModal({
         telefonoWhatsappSV: mergedProfiles.SV.telefonoWhatsapp,
         telefonoFijoSV: mergedProfiles.SV.telefonoFijo,
         ubicacionSV: mergedProfiles.SV.direccion,
-        logoUrl: agencySettings.logoUrl || storedLogo || prev.logoUrl || DEFAULT_AGENCY_BRANDING.logoUrl,
+        logoUrl: agencySettings.logoUrl || agencySettings.logoInlineDataUrl || storedLogo || prev.logoUrl || DEFAULT_AGENCY_BRANDING.logoUrl,
         logoDocumentosUrl: agencySettings.logoDocumentosUrl || storedLogoDocs || prev.logoDocumentosUrl || '',
+        portadaPropuestaUrl: agencySettings.portadaPropuestaUrl || (typeof window !== 'undefined' ? localStorage.getItem('goglite_agency_portada') : '') || prev.portadaPropuestaUrl || '',
         mcpAgentKey: '',
         mcpAgentKeyMasked: agencySettings.mcpAgentKeyMasked || prev.mcpAgentKeyMasked || '',
         serviciosOficiales: (agencySettings.serviciosOficiales && agencySettings.serviciosOficiales.length > 0)
@@ -497,6 +606,66 @@ export default function AgencyWhiteLabelSettingsModal({
     });
   };
 
+  // Handlers para Preset de Industria & Módulos Activos
+  const handleApplyAgencyPreset = (presetIdToApply = form.presetId) => {
+    const preset = AGENCY_PRESETS[presetIdToApply] || AGENCY_PRESETS.web_dev;
+    const mappedServices = (preset.starterServices || []).map(st =>
+      mapStarterServiceToCatalog(st, preset.label, form.tasaCambioDop || 60)
+    );
+    setForm(prev => ({
+      ...prev,
+      presetId: preset.id,
+      modules: Object.fromEntries(
+        MODULE_IDS.map(id => [
+          id,
+          {
+            enabled: Boolean(preset.modules?.[id]?.enabled ?? DEFAULT_MODULES_CONFIG[id]?.enabled ?? true),
+            customLabel: preset.modules?.[id]?.customLabel || DEFAULT_MODULES_CONFIG[id]?.customLabel || id
+          }
+        ])
+      ),
+      module4Extensions: { ...preset.module4Extensions },
+      defaultTemplateIds: [...(preset.defaultTemplateIds || [])],
+      terminology: { ...preset.terminology },
+      starterServices: [...(preset.starterServices || [])],
+      serviciosOficiales: mappedServices.length > 0 ? mappedServices : prev.serviciosOficiales
+    }));
+    setPresetAppliedNotice(`Preset "${preset.label}" aplicado (${mappedServices.length} servicios base cargados). Pulsa Guardar Ajustes para confirmar.`);
+    setTimeout(() => setPresetAppliedNotice(''), 5000);
+  };
+
+  const handleToggleModuleEnabled = (modId) => {
+    setForm(prev => {
+      const curr = prev.modules?.[modId] || DEFAULT_MODULES_CONFIG[modId] || { enabled: true, customLabel: modId };
+      return {
+        ...prev,
+        modules: {
+          ...(prev.modules || {}),
+          [modId]: {
+            ...curr,
+            enabled: !curr.enabled
+          }
+        }
+      };
+    });
+  };
+
+  const handleUpdateModuleLabel = (modId, newLabel) => {
+    setForm(prev => {
+      const curr = prev.modules?.[modId] || DEFAULT_MODULES_CONFIG[modId] || { enabled: true, customLabel: modId };
+      return {
+        ...prev,
+        modules: {
+          ...(prev.modules || {}),
+          [modId]: {
+            ...curr,
+            customLabel: newLabel
+          }
+        }
+      };
+    });
+  };
+
   // Handlers para administración del Catálogo de Servicios
   const handleOpenAddService = () => {
     setEditingServiceIndex(null);
@@ -509,7 +678,8 @@ export default function AgencyWhiteLabelSettingsModal({
       tipoCobro: 'proyecto',
       anticipoPorcentaje: 50,
       descripcion: '',
-      entregablesText: 'Diseño UI/UX de alta conversión\nVelocidad de carga <1s\nIntegración WhatsApp Direct'
+      entregablesText: 'Diseño UI/UX de alta conversión\nVelocidad de carga <1s\nIntegración WhatsApp Direct',
+      defaultTemplateId: form.defaultTemplateIds?.[0] || ''
     });
     setShowServiceForm(true);
   };
@@ -525,7 +695,8 @@ export default function AgencyWhiteLabelSettingsModal({
       tipoCobro: srv.tipoCobro || 'proyecto',
       anticipoPorcentaje: srv.anticipoPorcentaje || 50,
       descripcion: srv.descripcion || '',
-      entregablesText: Array.isArray(srv.entregables) ? srv.entregables.join('\n') : (srv.entregables || '')
+      entregablesText: Array.isArray(srv.entregables) ? srv.entregables.join('\n') : (srv.entregables || ''),
+      defaultTemplateId: srv.defaultTemplateId || ''
     });
     setShowServiceForm(true);
   };
@@ -550,7 +721,8 @@ export default function AgencyWhiteLabelSettingsModal({
       tipoCobro: serviceForm.tipoCobro || 'proyecto',
       anticipoPorcentaje: Number(serviceForm.anticipoPorcentaje) || 50,
       descripcion: serviceForm.descripcion.trim(),
-      entregables: entregablesArray
+      entregables: entregablesArray,
+      defaultTemplateId: serviceForm.defaultTemplateId || ''
     };
 
     setForm(prev => {
@@ -777,6 +949,12 @@ export default function AgencyWhiteLabelSettingsModal({
       // 2. Persistir en almacenamiento institucional y notificar a App
       await onSaveAgencySettings(form);
 
+      // 2b. Persistir en Firestore (branding_public + workspace_settings) para sobrevivir cold starts
+      await Promise.allSettled([
+        savePublicBrandingCloud(buildSafeBrandingPublicPayload(form)),
+        saveWorkspaceSettingsCloud(buildSafeWorkspaceSettingsPayload(form))
+      ]);
+
       // Persistir configuraciones seguras en el servidor backend
       try {
         const backendPayload = {
@@ -829,9 +1007,34 @@ export default function AgencyWhiteLabelSettingsModal({
     e.preventDefault();
     if (!newColab.nombre.trim() || !newColab.email.trim()) return;
 
+    const colabPayload = {
+      ...newColab,
+      costoPorHora: Number(newColab.costoPorHora) || 25,
+      capacidadSemanalHoras: Number(newColab.capacidadSemanalHoras) || 40
+    };
+
     try {
       if (onCreateCollaborator) {
-        await onCreateCollaborator(newColab);
+        await onCreateCollaborator(colabPayload);
+      } else {
+        const id = `colab-${Date.now()}`;
+        await saveTeamMemberCloud({
+          id,
+          name: colabPayload.nombre.trim(),
+          displayName: colabPayload.nombre.trim(),
+          nombre: colabPayload.nombre.trim(),
+          email: colabPayload.email.trim(),
+          role: colabPayload.rol || 'colaborador',
+          rol: colabPayload.rol || 'colaborador',
+          cargo: colabPayload.cargo || '',
+          hourlyRate: colabPayload.costoPorHora,
+          costoPorHora: colabPayload.costoPorHora,
+          capacidadSemanalHoras: colabPayload.capacidadSemanalHoras,
+          capacityHoursPerWeek: colabPayload.capacidadSemanalHoras,
+          capacityMinutesPerDay: Math.round((colabPayload.capacidadSemanalHoras / 5) * 60),
+          permisos: colabPayload.permisos,
+          active: true
+        });
       }
       setColabSuccess(true);
       setTimeout(() => {
@@ -843,7 +1046,8 @@ export default function AgencyWhiteLabelSettingsModal({
           cargo: 'Desarrollador Web Antigravity',
           rol: 'colaborador',
           costoPorHora: 25,
-          permisos: ['desarrollo_prd', 'seo_motor', 'headless_cms']
+          capacidadSemanalHoras: 40,
+          permisos: ['desarrollo_prd', 'seo_motor', 'headless_cms', 'playbooks_manual']
         });
       }, 1200);
     } catch (err) {
@@ -851,9 +1055,35 @@ export default function AgencyWhiteLabelSettingsModal({
     }
   };
 
+  const handleUpdateMemberCapacity = async (user, nextCapHours) => {
+    const safeHours = Math.max(1, Math.min(100, Number(nextCapHours) || 40));
+    try {
+      await saveTeamMemberCloud({
+        id: user.id,
+        name: user.nombre || user.name || 'Colaborador',
+        displayName: user.nombre || user.name || 'Colaborador',
+        nombre: user.nombre || user.name || 'Colaborador',
+        email: user.email || '',
+        role: user.rol || user.role || 'colaborador',
+        rol: user.rol || user.role || 'colaborador',
+        cargo: user.cargo || '',
+        hourlyRate: Number(user.costoPorHora ?? user.hourlyRate ?? 25),
+        costoPorHora: Number(user.costoPorHora ?? user.hourlyRate ?? 25),
+        capacidadSemanalHoras: safeHours,
+        capacityHoursPerWeek: safeHours,
+        capacityMinutesPerDay: Math.round((safeHours / 5) * 60),
+        permisos: Array.isArray(user.permisos) ? user.permisos : [],
+        active: true
+      });
+    } catch (err) {
+      console.warn('[Team] Error actualizando capacidad semanal:', err);
+    }
+  };
+
   const handleDeleteColab = async (userId) => {
     if (!window.confirm('¿Deseas revocar el acceso de este colaborador de la plataforma?')) return;
     try {
+      await deleteTeamMemberCloud(userId).catch(() => {});
       if (onDeleteCollaborator) {
         await onDeleteCollaborator(userId);
       }
@@ -1167,6 +1397,76 @@ export default function AgencyWhiteLabelSettingsModal({
                 </div>
               </div>
 
+              {/* Portada Personalizada de Propuesta (Canva 8.5 x 11 in) */}
+              <div className="p-4 rounded-xl bg-[#121724] border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <Upload className="w-4 h-4 text-orange-400" />
+                      Portada de Propuesta Personalizada (Opcional · Canva 8.5 × 11 in)
+                    </span>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Sube tu portada diseñada en Canva (PNG/JPG tamaño carta). Si se deja vacía, el sistema genera automáticamente la portada dinámica con tu logo y colores.
+                    </p>
+                  </div>
+                  {form.portadaPropuestaUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm((prev) => ({ ...prev, portadaPropuestaUrl: '' }));
+                        try { localStorage.removeItem('goglite_agency_portada'); } catch {}
+                      }}
+                      className="text-[11px] text-rose-400 hover:text-rose-300 font-semibold shrink-0"
+                    >
+                      Quitar portada
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="cursor-pointer px-3 py-2 rounded-lg bg-[#141b2a] border border-slate-700 hover:border-orange-500 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5 transition-all">
+                    <Upload className="w-3.5 h-3.5 text-orange-400" />
+                    <span>Subir imagen de portada (8.5 × 11)</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const dataUrl = String(reader.result || '');
+                          setForm((prev) => ({ ...prev, portadaPropuestaUrl: dataUrl }));
+                          try { localStorage.setItem('goglite_agency_portada', dataUrl); } catch {}
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={form.portadaPropuestaUrl && !form.portadaPropuestaUrl.startsWith('data:') ? form.portadaPropuestaUrl : ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setForm((prev) => ({ ...prev, portadaPropuestaUrl: val }));
+                      try { localStorage.setItem('goglite_agency_portada', val); } catch {}
+                    }}
+                    placeholder="O pega URL directa (ej. /assets/portada_oficial_fija.png)..."
+                    className="flex-1 min-w-[200px] bg-[#141b2a] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500"
+                  />
+                </div>
+                {form.portadaPropuestaUrl && (
+                  <div className="flex items-center gap-3 pt-1">
+                    <img
+                      src={form.portadaPropuestaUrl}
+                      alt="Vista previa portada"
+                      className="h-24 w-auto rounded border border-slate-700 object-contain bg-slate-950"
+                    />
+                    <span className="text-[11px] text-emerald-400 font-mono">✓ Portada personalizada cargada (se usará como Hoja 1)</span>
+                  </div>
+                )}
+              </div>
+
               {/* Color Presets */}
               <div className="p-4 rounded-xl bg-[#121724] border border-slate-800 space-y-3">
                 <span className="text-xs font-bold text-white flex items-center gap-1.5">
@@ -1206,6 +1506,184 @@ export default function AgencyWhiteLabelSettingsModal({
                     onChange={(e) => setForm({ ...form, colorPrimario: e.target.value })}
                     className="w-24 bg-[#141b2a] border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white font-mono"
                   />
+                </div>
+              </div>
+
+              {/* Tipo de Agencia / Preset de Industria */}
+              <div className="p-4 rounded-xl bg-[#121724] border border-orange-500/30 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                      <Layers className="w-4 h-4 text-orange-400" />
+                      Tipo de Agencia / Preset de Industria
+                    </span>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Adapta módulos activos, etiquetas del menú lateral, extensiones del Módulo 4 y catálogo inicial al giro de tu agencia.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleApplyAgencyPreset(form.presetId)}
+                    className="px-3.5 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shrink-0 transition-all"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>Aplicar Preset & Servicios</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                  {Object.values(AGENCY_PRESETS).map((preset) => {
+                    const isSelected = (form.presetId || 'web_dev') === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setForm(prev => ({ ...prev, presetId: preset.id }))}
+                        className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between gap-1.5 ${
+                          isSelected
+                            ? 'bg-orange-500/15 border-orange-500 text-white shadow-sm'
+                            : 'bg-[#0d121d] border-slate-800 text-slate-300 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold leading-snug">{preset.label}</span>
+                          {isSelected && <CheckCircle2 className="w-4 h-4 text-orange-400 shrink-0" />}
+                        </div>
+                        <p className="text-[10px] text-slate-400 leading-relaxed line-clamp-2">
+                          {preset.description}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {presetAppliedNotice && (
+                  <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    <span>{presetAppliedNotice}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* Módulos Activos y Etiquetas Personalizadas */}
+              <div className="p-4 rounded-xl bg-[#121724] border border-slate-800 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                    <Shield className="w-4 h-4 text-orange-400" />
+                    Módulos Activos y Etiquetas del Menú
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    Activa, desactiva o renombra cada módulo de la barra lateral
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {MODULE_IDS.map((modId) => {
+                    const modCfg = form.modules?.[modId] || DEFAULT_MODULES_CONFIG[modId] || { enabled: true, customLabel: modId };
+                    return (
+                      <div
+                        key={modId}
+                        className={`p-2.5 rounded-xl border flex items-center gap-2.5 ${
+                          modCfg.enabled
+                            ? 'bg-[#0d121d] border-slate-700'
+                            : 'bg-[#090c14] border-slate-800/70 opacity-70'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleToggleModuleEnabled(modId)}
+                          className={`w-8 h-5 rounded-full transition-colors relative shrink-0 ${
+                            modCfg.enabled ? 'bg-orange-600' : 'bg-slate-700'
+                          }`}
+                          title={modCfg.enabled ? 'Desactivar módulo' : 'Activar módulo'}
+                        >
+                          <span
+                            className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform transform ${
+                              modCfg.enabled ? 'translate-x-4' : 'translate-x-0.5'
+                            }`}
+                          />
+                        </button>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[9px] font-mono text-slate-500 uppercase">{modId}</div>
+                          <input
+                            type="text"
+                            value={modCfg.customLabel || ''}
+                            onChange={(e) => handleUpdateModuleLabel(modId, e.target.value)}
+                            placeholder={DEFAULT_MODULES_CONFIG[modId]?.customLabel || modId}
+                            className="w-full bg-[#141b2a] border border-slate-700/80 rounded-lg px-2 py-1 text-xs text-white focus:outline-none focus:border-orange-500 mt-0.5"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Extensiones opcionales de Módulo 4 */}
+                <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-mono text-slate-400 uppercase mr-1">Sub-módulos en Módulo 4:</span>
+                  {[
+                    { key: 'prdTecnico', label: 'PRD Técnico' },
+                    { key: 'storybrand', label: 'StoryBrand & Wireframes' },
+                    { key: 'bovedaRepos', label: 'Bóveda de Repositorios' }
+                  ].map((ext) => {
+                    const active = form.module4Extensions?.[ext.key] !== false;
+                    return (
+                      <button
+                        key={ext.key}
+                        type="button"
+                        onClick={() =>
+                          setForm(prev => ({
+                            ...prev,
+                            module4Extensions: {
+                              ...(prev.module4Extensions || {}),
+                              [ext.key]: !active
+                            }
+                          }))
+                        }
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition-all ${
+                          active
+                            ? 'bg-orange-500/15 border-orange-500/40 text-orange-300'
+                            : 'bg-[#0d121d] border-slate-800 text-slate-500'
+                        }`}
+                      >
+                        {active && <Check className="w-3 h-3 text-orange-400" />}
+                        <span>{ext.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {/* Opciones del Portal Cliente (activables/desactivables) */}
+                <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-2">
+                  <span className="text-[10px] font-mono text-slate-400 uppercase mr-1">Portal del Cliente:</span>
+                  {[
+                    { key: 'showWarrantyPhase', label: 'Fase 5: Garantía 30 Días & Plan CMS', defaultVal: true },
+                    { key: 'showLiveDeliverables', label: 'Entregables en Vivo (Post-Aprobación)', defaultVal: true }
+                  ].map((pf) => {
+                    const active = form.portalFeatures?.[pf.key] !== undefined ? Boolean(form.portalFeatures[pf.key]) : pf.defaultVal;
+                    return (
+                      <button
+                        key={pf.key}
+                        type="button"
+                        onClick={() =>
+                          setForm(prev => ({
+                            ...prev,
+                            portalFeatures: {
+                              ...(prev.portalFeatures || {}),
+                              [pf.key]: !active
+                            }
+                          }))
+                        }
+                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition-all ${
+                          active
+                            ? 'bg-orange-500/15 border-orange-500/40 text-orange-300'
+                            : 'bg-[#0d121d] border-slate-800 text-slate-500'
+                        }`}
+                      >
+                        {active && <Check className="w-3 h-3 text-orange-400" />}
+                        <span>{pf.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -1290,6 +1768,18 @@ export default function AgencyWhiteLabelSettingsModal({
                         className="w-full bg-[#0d121d] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500 font-mono"
                       />
                     </div>
+
+                    <div>
+                      <label className="text-[11px] font-mono text-slate-300 block mb-1">Capacidad Semanal (Horas/sem)</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="100"
+                        value={newColab.capacidadSemanalHoras ?? 40}
+                        onChange={(e) => setNewColab({ ...newColab, capacidadSemanalHoras: Number(e.target.value) })}
+                        className="w-full bg-[#0d121d] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-orange-500 font-mono"
+                      />
+                    </div>
                   </div>
 
                   {/* Permisos de Fases */}
@@ -1302,7 +1792,8 @@ export default function AgencyWhiteLabelSettingsModal({
                         { id: 'presupuestos', label: '3. Presupuestos' },
                         { id: 'desarrollo_prd', label: '4. Desarrollo & PRD' },
                         { id: 'seo_motor', label: '5. Motor SEO & QA' },
-                        { id: 'headless_cms', label: '6. Hub Headless CMS' }
+                        { id: 'headless_cms', label: '6. Hub Headless CMS' },
+                        { id: 'playbooks_manual', label: '7. Manual & Playbooks' }
                       ].map((mod) => (
                         <button
                           key={mod.id}
@@ -1386,6 +1877,20 @@ export default function AgencyWhiteLabelSettingsModal({
                     </div>
 
                     <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-1.5 bg-[#0d121d] border border-slate-800 rounded-lg px-2 py-1">
+                        <span className="text-[10px] font-mono text-slate-400">Cap/sem:</span>
+                        <input
+                          type="number"
+                          min="1"
+                          max="100"
+                          defaultValue={Number(user.capacidadSemanalHoras ?? user.capacityHoursPerWeek ?? 40)}
+                          onBlur={(e) => handleUpdateMemberCapacity(user, e.target.value)}
+                          className="w-12 bg-transparent text-xs text-white font-mono text-right focus:outline-none"
+                          title="Capacidad semanal en horas (se guarda en Firestore al salir del campo)"
+                        />
+                        <span className="text-[10px] font-mono text-slate-500">h</span>
+                      </div>
+
                       {user.rol === 'admin' ? (
                         <span className="text-[11px] font-mono text-orange-400 font-semibold px-2 py-1 bg-orange-500/10 rounded-lg">
                           Admin Principal
@@ -2359,15 +2864,33 @@ export default function AgencyWhiteLabelSettingsModal({
                     </div>
                   </div>
 
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-300 block mb-1">Descripción o Propuesta de Valor:</label>
-                    <input
-                      type="text"
-                      value={serviceForm.descripcion}
-                      onChange={(e) => setServiceForm(prev => ({ ...prev, descripcion: e.target.value }))}
-                      className="w-full bg-[#0a0e17] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-orange-500"
-                      placeholder="Breve resumen del alcance y beneficios principales"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-300 block mb-1">Descripción o Propuesta de Valor:</label>
+                      <input
+                        type="text"
+                        value={serviceForm.descripcion}
+                        onChange={(e) => setServiceForm(prev => ({ ...prev, descripcion: e.target.value }))}
+                        className="w-full bg-[#0a0e17] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-orange-500"
+                        placeholder="Breve resumen del alcance y beneficios principales"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-semibold text-slate-300 block mb-1">Plantilla Operativa Automática (Módulo 4):</label>
+                      <select
+                        value={serviceForm.defaultTemplateId || ''}
+                        onChange={(e) => setServiceForm(prev => ({ ...prev, defaultTemplateId: e.target.value }))}
+                        className="w-full bg-[#0a0e17] border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-orange-500"
+                      >
+                        <option value="">(Sin plantilla vinculada)</option>
+                        {SYSTEM_WORK_TEMPLATES.map(tpl => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.name} ({tpl.tasks?.length || 0} tareas)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
 
                   <div>
@@ -2440,6 +2963,15 @@ export default function AgencyWhiteLabelSettingsModal({
 
                       {srv.descripcion && (
                         <p className="text-xs text-slate-400 leading-relaxed">{srv.descripcion}</p>
+                      )}
+
+                      {srv.defaultTemplateId && (
+                        <div className="text-[10px] font-mono text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 px-2 py-0.5 rounded-md inline-flex items-center gap-1">
+                          <Layers className="w-3 h-3 shrink-0" />
+                          <span>
+                            Plantilla: {SYSTEM_WORK_TEMPLATES.find(t => t.id === srv.defaultTemplateId)?.name || srv.defaultTemplateId}
+                          </span>
+                        </div>
                       )}
 
                       <div className="flex items-baseline gap-2 pt-1">

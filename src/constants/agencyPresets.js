@@ -32,6 +32,7 @@ export const AGENCY_PRESETS = {
     label: 'Agencia de Desarrollo Web & Software',
     description: 'Stack completo de prospección, cotización, 12 Fases Playbook Maestro, PRD Técnico, StoryBrand, Bóveda de Repositorios, Launch QA y Headless CMS.',
     defaultCountry: 'SV',
+    enabledCountries: ['SV', 'DO'],
     modules: {
       lead_scrapper: { enabled: true, customLabel: 'Lead Scrapper' },
       crm_portal: { enabled: true, customLabel: 'CRM & WhatsApp' },
@@ -46,6 +47,10 @@ export const AGENCY_PRESETS = {
       prdTecnico: true,
       storybrand: true,
       bovedaRepos: true
+    },
+    portalFeatures: {
+      showWarrantyPhase: true,
+      showLiveDeliverables: true
     },
     defaultTemplateIds: ['tpl_web_dev_12_fases', 'tpl_seo_onboarding'],
     terminology: {
@@ -128,6 +133,7 @@ export const AGENCY_PRESETS = {
     label: 'Agencia de Social Media & Paid Media (Ads)',
     description: 'Producción editorial con calendario de contenidos, flujo de aprobación del cliente y gestión de campañas Meta/Google Ads.',
     defaultCountry: 'SV',
+    enabledCountries: ['SV', 'DO'],
     modules: {
       lead_scrapper: { enabled: true, customLabel: 'Lead Scrapper' },
       crm_portal: { enabled: true, customLabel: 'CRM & WhatsApp' },
@@ -176,6 +182,7 @@ export const AGENCY_PRESETS = {
     label: 'Agencia SEO Local & GEO (Generative Engine Optimization)',
     description: 'Especializada en posicionamiento local, Google Business Profile, silos geográficos, Schema.org y optimización para motores de IA.',
     defaultCountry: 'SV',
+    enabledCountries: ['SV', 'DO'],
     modules: {
       lead_scrapper: { enabled: true, customLabel: 'Lead Scrapper SEO' },
       crm_portal: { enabled: true, customLabel: 'CRM & WhatsApp' },
@@ -272,6 +279,7 @@ export const AGENCY_PRESETS = {
     label: 'Consultoría / Agencia Personalizada',
     description: 'Configuración flexible para agencias consultoras, estudios creativos o equipos multidisciplinarios con flujos a medida.',
     defaultCountry: 'SV',
+    enabledCountries: ['SV', 'DO'],
     modules: {
       lead_scrapper: { enabled: true, customLabel: 'Prospección' },
       crm_portal: { enabled: true, customLabel: 'CRM & Clientes' },
@@ -355,13 +363,31 @@ export function resolveAgencyPresetConfig(agencySettings = null) {
     ? agencySettings.starterServices
     : basePreset.starterServices;
 
+  const enabledCountries = Array.isArray(agencySettings?.enabledCountries) && agencySettings.enabledCountries.length > 0
+    ? [...agencySettings.enabledCountries]
+    : [...(basePreset.enabledCountries || ['SV', 'DO'])];
+  const resolvedDefaultCountry = agencySettings?.defaultCountry || basePreset.defaultCountry || enabledCountries[0] || 'SV';
+
+  const portalFeatures = {
+    showWarrantyPhase:
+      agencySettings?.portalFeatures?.showWarrantyPhase ??
+      basePreset.portalFeatures?.showWarrantyPhase ??
+      (basePreset.id === 'web_dev'),
+    showLiveDeliverables:
+      agencySettings?.portalFeatures?.showLiveDeliverables ??
+      basePreset.portalFeatures?.showLiveDeliverables ??
+      true
+  };
+
   return {
     presetId: basePreset.id,
     label: basePreset.label,
     description: basePreset.description,
-    defaultCountry: agencySettings?.defaultCountry || basePreset.defaultCountry,
+    defaultCountry: enabledCountries.includes(resolvedDefaultCountry) ? resolvedDefaultCountry : enabledCountries[0],
+    enabledCountries,
     modules,
     module4Extensions,
+    portalFeatures,
     defaultTemplateIds,
     terminology,
     starterServices

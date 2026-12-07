@@ -244,7 +244,14 @@ const WHATSAPP_SCRIPTS = [
 // Semilla con los contactos y conversaciones reales de WhatsApp Web del usuario
 const SEED_CRM_LEADS = [];
 
-export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato, onOpenPrd }) {
+export default function CrmPortalModule({
+  onConvertToPresupuesto,
+  onOpenContrato,
+  onOpenPrd,
+  enabledCountries = ['SV', 'DO'],
+  defaultCountry = 'SV'
+}) {
+  const singleCountryOnly = Array.isArray(enabledCountries) && enabledCountries.length === 1 ? enabledCountries[0] : null;
   // 100% Cloud-First: Los leads se cargan exclusivamente desde Firestore
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -252,8 +259,17 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
   const [, setPresupuestosVersion] = useState(0);
 
   const [selectedCountry, setSelectedCountry] = useState(() => {
-    return (typeof window !== 'undefined' && localStorage.getItem('goglite_crm_country')) || 'ALL';
+    if (singleCountryOnly) return singleCountryOnly;
+    const saved = typeof window !== 'undefined' ? localStorage.getItem('goglite_crm_country') : null;
+    if (saved && (saved === 'ALL' || enabledCountries.includes(saved))) return saved;
+    return 'ALL';
   });
+
+  useEffect(() => {
+    if (singleCountryOnly && selectedCountry !== singleCountryOnly) {
+      setSelectedCountry(singleCountryOnly);
+    }
+  }, [singleCountryOnly, selectedCountry]);
   const [searchTerm, setSearchTerm] = useState('');
   
   // Filtro de Estado Operativo: 'activos' (por defecto) | 'archivados' | 'todos'
@@ -1619,7 +1635,7 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
       cargo: '',
       email: '',
       telefono: '',
-      pais: selectedCountry === 'ALL' ? 'SV' : selectedCountry,
+      pais: selectedCountry === 'ALL' ? (defaultCountry || 'SV') : selectedCountry,
       dominio: '',
       valorEstimado: 1500,
       etapa: 'contactado',
@@ -1808,16 +1824,18 @@ export default function CrmPortalModule({ onConvertToPresupuesto, onOpenContrato
             />
           </div>
 
-          <select
-            value={selectedCountry}
-            onChange={(e) => setSelectedCountry(e.target.value)}
-            className="bg-[#131926] border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-orange-500/50 cursor-pointer"
-            title="Filtrar por país"
-          >
-            <option value="ALL">🌎 Todos los países</option>
-            <option value="SV">🇸🇻 El Salvador</option>
-            <option value="DO">🇩🇴 Rep. Dominicana</option>
-          </select>
+          {!singleCountryOnly && (
+            <select
+              value={selectedCountry}
+              onChange={(e) => setSelectedCountry(e.target.value)}
+              className="bg-[#131926] border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-orange-500/50 cursor-pointer"
+              title="Filtrar por país"
+            >
+              <option value="ALL">🌎 Todos los países</option>
+              {enabledCountries.includes('SV') && <option value="SV">🇸🇻 El Salvador</option>}
+              {enabledCountries.includes('DO') && <option value="DO">🇩🇴 Rep. Dominicana</option>}
+            </select>
+          )}
 
           <select
             value={archiveFilter}
