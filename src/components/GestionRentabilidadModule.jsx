@@ -1423,29 +1423,31 @@ export function buildCorporateInvoiceHtml(invoice, configuracion = DEFAULT_CONFI
     .totals-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 13px; color: #555555; }
     .totals-row.final { border-top: 2px solid #1A1A1A; color: #1A1A1A; font-size: 16px; font-weight: 900; padding-top: 10px; margin-top: 4px; }
     .totals-row.final span.highlight { color: #FF6B00; font-family: monospace; }
+    @page {
+      size: letter portrait;
+      margin: 0;
+    }
     @media print {
-      @page {
-        size: letter portrait;
-        margin: 0 !important;
-      }
       html, body {
+        display: block !important;
         background: #FFFFFF !important;
         padding: 0 !important;
         margin: 0 !important;
         width: 100% !important;
-        height: 100% !important;
-        overflow: hidden !important;
+        height: auto !important;
+        overflow: visible !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
       }
       .invoice-card {
         box-shadow: none !important;
         border: none !important;
+        border-radius: 0 !important;
         padding: 0.45in 0.55in !important;
-        width: 8.5in !important;
-        max-width: 8.5in !important;
+        width: 100% !important;
+        max-width: 100% !important;
         box-sizing: border-box !important;
-        margin: 0 auto !important;
+        margin: 0 !important;
         page-break-inside: avoid !important;
         break-inside: avoid !important;
       }

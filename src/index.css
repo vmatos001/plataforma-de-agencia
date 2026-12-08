@@ -169,11 +169,12 @@ html[data-theme="emerald_fintech"] .bg-\[\#131926\] {
 /* ==========================================================================
    PRINT STYLES FOR GOGLITE PROPOSALS & CONTRACTS (LETTER 8.5" x 11")
    ========================================================================== */
+@page {
+  size: letter portrait;
+  margin: 0;
+}
+
 @media print {
-  @page {
-    size: letter portrait;
-    margin: 0;
-  }
 
   /* Reset body and html backgrounds */
   html, body {

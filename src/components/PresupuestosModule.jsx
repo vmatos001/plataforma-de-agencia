@@ -1621,107 +1621,19 @@ export default function PresupuestosModule({
                 className="bg-transparent p-0 text-slate-900 rounded-xl text-xs leading-relaxed max-h-[85vh] overflow-y-auto print:max-h-none print:shadow-none print:p-0 print:text-black font-sans space-y-4 print:space-y-0"
               >
                 {/* =========================================================================
-                    HOJA 1: PORTADA DE PROPUESTA (PERSONALIZADA CANVA 8.5x11 O DINÁMICA)
+                    HOJA 1: PORTADA DE PROPUESTA (PERSONALIZADA CANVA 8.5x11 O PORTADA OFICIAL FIJA)
                     ========================================================================= */}
-                {(agencySettings?.portadaPropuestaUrl || (typeof window !== 'undefined' ? localStorage.getItem('goglite_agency_portada') : '')) ? (
-                  <div className="print-letter-page print-cover-sheet relative w-full sm:min-h-[11in] overflow-hidden bg-[#090808] shadow-xl rounded-lg print:rounded-none print:shadow-none flex items-center justify-center">
-                    <img
-                      src={agencySettings?.portadaPropuestaUrl || (typeof window !== 'undefined' ? localStorage.getItem('goglite_agency_portada') : '')}
-                      alt={`Portada ${configuredAgencyName || DEFAULT_AGENCY_BRANDING.nombreAgencia}`}
-                      className="w-full h-auto object-contain block mx-auto print:w-full print:h-full print:object-contain"
-                    />
-                  </div>
-                ) : (
-                  <div
-                    className="print-letter-page print-cover-sheet relative w-full sm:min-h-[11in] overflow-hidden shadow-xl rounded-lg print:rounded-none print:shadow-none flex flex-col justify-between p-8 sm:p-12 text-white font-['Inter',sans-serif]"
-                    style={{
-                      background: `radial-gradient(circle at 85% 15%, ${(agencySettings?.colorPrimario || DEFAULT_AGENCY_BRANDING.colorPrimario)}2e 0%, transparent 45%), linear-gradient(155deg, ${agencySettings?.colorSecundario || '#0B0F19'} 0%, #070A12 100%)`
-                    }}
-                  >
-                    {/* Top Brand Bar */}
-                    <div className="flex items-center justify-between border-b border-white/10 pb-6">
-                      <div className="flex items-center gap-3">
-                        {((typeof window !== 'undefined' ? localStorage.getItem('goglite_agency_logo_docs') : null) || displayEmisor?.logoDocumentosUrl || displayEmisor?.logoUrl || DEFAULT_AGENCY_BRANDING.logoUrl) ? (
-                          <img
-                            src={(typeof window !== 'undefined' ? localStorage.getItem('goglite_agency_logo_docs') : null) || displayEmisor?.logoDocumentosUrl || displayEmisor?.logoUrl || DEFAULT_AGENCY_BRANDING.logoUrl}
-                            alt={displayEmisor?.empresa || DEFAULT_AGENCY_BRANDING.nombreAgencia}
-                            className="h-9 w-auto object-contain"
-                          />
-                        ) : (
-                          <div
-                            className="w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm text-white shadow-lg"
-                            style={{ backgroundColor: agencySettings?.colorPrimario || DEFAULT_AGENCY_BRANDING.colorPrimario }}
-                          >
-                            {(displayEmisor?.empresa || DEFAULT_AGENCY_BRANDING.nombreAgencia).slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-                        <div>
-                          <div className="text-sm font-semibold tracking-wider uppercase text-white">
-                            {configuredAgencyName || displayEmisor?.empresa || DEFAULT_AGENCY_BRANDING.nombreAgencia}
-                          </div>
-                          <div className="text-[10px] text-slate-400 tracking-wide">
-                            {agencySettings?.eslogan || DEFAULT_AGENCY_BRANDING.eslogan}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="text-right font-mono text-[10px] text-slate-400">
-                        <div className="uppercase tracking-widest text-slate-300 font-semibold">{activePresupuesto.codigo}</div>
-                        <div>{activePresupuesto.fechaCreacion || new Date().toISOString().split('T')[0]}</div>
-                      </div>
-                    </div>
-
-                    {/* Hero Center */}
-                    <div className="my-auto py-12 space-y-6">
-                      <div
-                        className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-[10px] font-semibold uppercase tracking-widest border"
-                        style={{
-                          borderColor: `${agencySettings?.colorPrimario || DEFAULT_AGENCY_BRANDING.colorPrimario}66`,
-                          backgroundColor: `${agencySettings?.colorPrimario || DEFAULT_AGENCY_BRANDING.colorPrimario}1a`,
-                          color: '#fed7aa'
-                        }}
-                      >
-                        Propuesta Comercial & Plan de Servicios · {currentActivePais === 'DO' ? 'República Dominicana' : 'El Salvador'}
-                      </div>
-
-                      <h1 className="text-3xl sm:text-4xl font-light tracking-tight leading-tight text-white">
-                        {activePresupuesto.titulo || 'Propuesta de Desarrollo Digital & Crecimiento'}
-                      </h1>
-
-                      <div
-                        className="w-20 h-1 rounded-full"
-                        style={{ backgroundColor: agencySettings?.colorPrimario || DEFAULT_AGENCY_BRANDING.colorPrimario }}
-                      />
-
-                      <div className="pt-4 space-y-1.5">
-                        <div className="text-[10px] uppercase tracking-widest text-slate-400 font-mono">Preparado exclusivamente para</div>
-                        <div className="text-xl font-semibold text-white">
-                          {activePresupuesto.cliente?.empresa || 'Cliente Corporativo'}
-                        </div>
-                        {activePresupuesto.cliente?.responsable && (
-                          <div className="text-xs text-slate-300">
-                            Atención: {activePresupuesto.cliente.responsable}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Bottom Contact Footer */}
-                    <div className="border-t border-white/10 pt-5 flex flex-wrap items-center justify-between gap-4 text-[10px] text-slate-400 font-mono">
-                      <div className="space-y-0.5">
-                        <div className="text-slate-200 font-sans font-medium">
-                          {displayEmisor?.ubicacion || DEFAULT_AGENCY_BRANDING.ubicacionSV}
-                        </div>
-                        <div>
-                          {displayEmisor?.email || DEFAULT_AGENCY_BRANDING.emailContacto} · {displayEmisor?.telefono || DEFAULT_AGENCY_BRANDING.telefonoWhatsapp}
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-emerald-400 font-semibold">Documento Confidencial</div>
-                        <div>{agencySettings?.dominioWeb || DEFAULT_AGENCY_BRANDING.dominioWeb}</div>
-                      </div>
-                    </div>
-                  </div>
-                )}
+                <div className="print-letter-page print-cover-sheet relative w-full aspect-auto overflow-hidden bg-[#090808] shadow-xl rounded-lg print:rounded-none print:shadow-none flex items-center justify-center">
+                  <img
+                    src={
+                      agencySettings?.portadaPropuestaUrl ||
+                      (typeof window !== 'undefined' ? localStorage.getItem('goglite_agency_portada') : '') ||
+                      '/assets/portada_oficial_fija.png'
+                    }
+                    alt={`Portada ${configuredAgencyName || DEFAULT_AGENCY_BRANDING.nombreAgencia}`}
+                    className="w-full h-auto object-contain block mx-auto print:w-full print:h-full print:object-contain"
+                  />
+                </div>
 
                 {/* =========================================================================
                     HOJA 2: RESUMEN EJECUTIVO & ALCANCE TÉCNICO (TAMAÑO CARTA 8.5 x 11 in)

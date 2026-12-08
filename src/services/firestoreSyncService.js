@@ -301,15 +301,18 @@ export async function savePortalCloud(token, portalData) {
     await ensureAuth();
     const cleanToken = String(token).trim();
     const portalRef = doc(db, 'portales', cleanToken);
-    const payload = sanitizeForFirestore({
+    const isPlainMap = (val) => val && typeof val === 'object' && !Array.isArray(val);
+    const rawPayload = {
       token: cleanToken,
-      lead: portalData.lead || null,
-      presupuesto: portalData.presupuesto || null,
-      proyecto: portalData.proyecto || null,
-      portalConfig: portalData.portalConfig || {},
-      workflowData: portalData.workflowData || null,
       updatedAt: new Date().toISOString()
-    });
+    };
+    if (isPlainMap(portalData.lead)) rawPayload.lead = portalData.lead;
+    if (isPlainMap(portalData.presupuesto)) rawPayload.presupuesto = portalData.presupuesto;
+    if (isPlainMap(portalData.proyecto)) rawPayload.proyecto = portalData.proyecto;
+    if (isPlainMap(portalData.portalConfig)) rawPayload.portalConfig = portalData.portalConfig;
+    if (isPlainMap(portalData.workflowData)) rawPayload.workflowData = portalData.workflowData;
+
+    const payload = sanitizeForFirestore(rawPayload);
     await setDoc(portalRef, payload, { merge: true });
     return payload;
   } catch (err) {
