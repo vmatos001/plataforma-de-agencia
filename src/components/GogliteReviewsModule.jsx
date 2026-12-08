@@ -18,7 +18,11 @@ import {
   Upload,
   RefreshCw,
   Import,
-  Globe
+  Globe,
+  ArrowUp,
+  ArrowDown,
+  Lock,
+  ListChecks
 } from 'lucide-react';
 import { apiClient } from '../services/apiClient';
 import { DEFAULT_AGENCY_BRANDING } from '../constants/defaultAgencyBranding';
@@ -58,6 +62,190 @@ const FALLBACK_PLANS = [
   }
 ];
 
+const MAX_QUESTIONS = 5;
+
+const DEFAULT_REVIEW_QUESTIONS = [
+  {
+    id: 'liked_most',
+    label: '¿Qué fue lo que más te gustó de tu experiencia?',
+    placeholder: 'Ej. La claridad al explicarme todo, la calidad del trabajo...',
+    helperText: '',
+    isInternalOnly: false,
+    required: true
+  },
+  {
+    id: 'improvement',
+    label: '¿Hay algo en lo que podamos mejorar?',
+    placeholder: 'Opcional — esta respuesta es privada para nuestro equipo.',
+    helperText: 'Solo uso interno para mejorar nuestro servicio. No se incluye en el borrador público.',
+    isInternalOnly: true,
+    required: false
+  },
+  {
+    id: 'staff_service',
+    label: '¿Cómo fue la atención de nuestro equipo?',
+    placeholder: 'Ej. Muy amables, atentos y profesionales.',
+    helperText: '',
+    isInternalOnly: false,
+    required: false
+  },
+  {
+    id: 'wait_time',
+    label: '¿El tiempo de respuesta o entrega fue el adecuado?',
+    placeholder: 'Ej. Sí, cumplieron a tiempo y fue muy ágil.',
+    helperText: '',
+    isInternalOnly: false,
+    required: false
+  }
+];
+
+const QUESTION_TEMPLATES = {
+  servicios: {
+    label: 'Servicios / Agencia',
+    questions: DEFAULT_REVIEW_QUESTIONS
+  },
+  salud: {
+    label: 'Clínica / Salud',
+    questions: [
+      {
+        id: 'liked_most',
+        label: '¿Qué fue lo que más valoraste de tu consulta o tratamiento?',
+        placeholder: 'Ej. La paciencia del doctor, la limpieza, la explicación clara...',
+        helperText: '',
+        isInternalOnly: false,
+        required: true
+      },
+      {
+        id: 'improvement',
+        label: '¿Hay algo en lo que podamos mejorar en tu próxima visita?',
+        placeholder: 'Opcional — solo lo verá nuestro equipo interno.',
+        helperText: 'Solo uso interno. No se incluye en el borrador público.',
+        isInternalOnly: true,
+        required: false
+      },
+      {
+        id: 'staff_service',
+        label: '¿Cómo fue el trato del personal y especialistas?',
+        placeholder: 'Ej. Muy atentos, amables y profesionales.',
+        helperText: '',
+        isInternalOnly: false,
+        required: false
+      },
+      {
+        id: 'wait_time',
+        label: '¿Cómo fue la puntualidad y comodidad de las instalaciones?',
+        placeholder: 'Ej. Me atendieron a tiempo y todo muy cómodo.',
+        helperText: '',
+        isInternalOnly: false,
+        required: false
+      }
+    ]
+  },
+  restaurante: {
+    label: 'Restaurante / Café',
+    questions: [
+      {
+        id: 'liked_most',
+        label: '¿Qué plato, bebida o detalle te gustó más?',
+        placeholder: 'Ej. El sabor de la comida, las porciones, el café...',
+        helperText: '',
+        isInternalOnly: false,
+        required: true
+      },
+      {
+        id: 'improvement',
+        label: '¿Algo que podamos mejorar en cocina o servicio?',
+        placeholder: 'Opcional — comentario privado para gerencia.',
+        helperText: 'Solo uso interno. No se incluye en el borrador público.',
+        isInternalOnly: true,
+        required: false
+      },
+      {
+        id: 'staff_service',
+        label: '¿Cómo te atendió nuestro equipo?',
+        placeholder: 'Ej. Meseros súper atentos y rápidos.',
+        helperText: '',
+        isInternalOnly: false,
+        required: false
+      },
+      {
+        id: 'ambiance',
+        label: '¿Qué te pareció el ambiente y tiempo de entrega?',
+        placeholder: 'Ej. Lugar agradable y la comida salió rápido.',
+        helperText: '',
+        isInternalOnly: false,
+        required: false
+      }
+    ]
+  },
+  turismo: {
+    label: 'Transporte / Turismo',
+    questions: [
+      {
+        id: 'liked_most',
+        label: '¿Qué fue lo mejor de tu traslado o excursión?',
+        placeholder: 'Ej. Puntualidad en el aeropuerto, vehículo impecable...',
+        helperText: '',
+        isInternalOnly: false,
+        required: true
+      },
+      {
+        id: 'improvement',
+        label: '¿Hay algún detalle que podamos mejorar?',
+        placeholder: 'Opcional — feedback privado para nuestro equipo.',
+        helperText: 'Solo uso interno. No se incluye en el borrador público.',
+        isInternalOnly: true,
+        required: false
+      },
+      {
+        id: 'driver_service',
+        label: '¿Cómo fue la atención del conductor o guía?',
+        placeholder: 'Ej. Muy amable, seguro al conducir y servicial.',
+        helperText: '',
+        isInternalOnly: false,
+        required: false
+      },
+      {
+        id: 'comfort',
+        label: '¿El vehículo y la puntualidad cumplieron tus expectativas?',
+        placeholder: 'Ej. Sí, cómodo, con aire acondicionado y a tiempo.',
+        helperText: '',
+        isInternalOnly: false,
+        required: false
+      }
+    ]
+  },
+  comercio: {
+    label: 'Tienda / Comercio',
+    questions: [
+      {
+        id: 'liked_most',
+        label: '¿Qué fue lo que más te gustó del producto o compra?',
+        placeholder: 'Ej. La calidad, buen precio, variedad...',
+        helperText: '',
+        isInternalOnly: false,
+        required: true
+      },
+      {
+        id: 'improvement',
+        label: '¿En qué podemos mejorar tu experiencia de compra?',
+        placeholder: 'Opcional — comentario privado para nuestro equipo.',
+        helperText: 'Solo uso interno. No se incluye en el borrador público.',
+        isInternalOnly: true,
+        required: false
+      },
+      {
+        id: 'staff_service',
+        label: '¿Cómo fue la asesoría y atención recibida?',
+        placeholder: 'Ej. Me ayudaron rápido a elegir lo que necesitaba.',
+        helperText: '',
+        isInternalOnly: false,
+        required: false
+      }
+    ]
+  }
+};
+
 const EMPTY_FORM = {
   id: null,
   name: '',
@@ -74,6 +262,7 @@ const EMPTY_FORM = {
   plan: 'starter',
   notifyEmail: '',
   isActive: true,
+  questions: DEFAULT_REVIEW_QUESTIONS,
   branding: {
     primaryColor: '#0f172a',
     accentColor: '#2563eb',
@@ -290,7 +479,11 @@ export default function GogliteReviewsModule({ agencySettings = null }) {
 
   const openNewBusinessModal = () => {
     setFormError('');
-    setEditingForm({ ...EMPTY_FORM, branding: { ...EMPTY_FORM.branding } });
+    setEditingForm({
+      ...EMPTY_FORM,
+      questions: DEFAULT_REVIEW_QUESTIONS.map((q) => ({ ...q })),
+      branding: { ...EMPTY_FORM.branding }
+    });
     if (crmClients.length === 0 && cmsSites.length === 0) {
       loadImportSources();
     }
@@ -298,11 +491,16 @@ export default function GogliteReviewsModule({ agencySettings = null }) {
 
   const openEditBusinessModal = (biz) => {
     setFormError('');
+    const existingQuestions =
+      Array.isArray(biz.questions) && biz.questions.length > 0
+        ? biz.questions.slice(0, MAX_QUESTIONS).map((q) => ({ ...q }))
+        : DEFAULT_REVIEW_QUESTIONS.map((q) => ({ ...q }));
     setEditingForm({
       ...EMPTY_FORM,
       ...biz,
       cmsSlug: biz.cmsSlug || '',
       crmLeadId: biz.crmLeadId || '',
+      questions: existingQuestions,
       branding: {
         ...EMPTY_FORM.branding,
         ...(biz.branding || {})
@@ -311,6 +509,70 @@ export default function GogliteReviewsModule({ agencySettings = null }) {
     if (crmClients.length === 0 && cmsSites.length === 0) {
       loadImportSources();
     }
+  };
+
+  const handleQuestionChange = (index, field, value) => {
+    setEditingForm((prev) => {
+      if (!prev) return prev;
+      const next = [...(prev.questions || [])];
+      const current = { ...next[index], [field]: value };
+      if (field === 'isInternalOnly' && value && !current.helperText) {
+        current.helperText = 'Solo uso interno para mejorar nuestro servicio. No se incluye en el borrador público.';
+      }
+      next[index] = current;
+      return { ...prev, questions: next };
+    });
+  };
+
+  const handleAddQuestion = () => {
+    setEditingForm((prev) => {
+      if (!prev) return prev;
+      const list = prev.questions || [];
+      if (list.length >= MAX_QUESTIONS) return prev;
+      return {
+        ...prev,
+        questions: [
+          ...list,
+          {
+            id: `q_${Date.now().toString(36).slice(-4)}`,
+            label: '',
+            placeholder: 'Escribe una breve respuesta...',
+            helperText: '',
+            isInternalOnly: false,
+            required: false
+          }
+        ]
+      };
+    });
+  };
+
+  const handleRemoveQuestion = (index) => {
+    setEditingForm((prev) => {
+      if (!prev || (prev.questions || []).length <= 1) return prev;
+      return {
+        ...prev,
+        questions: prev.questions.filter((_, i) => i !== index)
+      };
+    });
+  };
+
+  const handleMoveQuestion = (index, direction) => {
+    setEditingForm((prev) => {
+      if (!prev) return prev;
+      const list = [...(prev.questions || [])];
+      const target = index + direction;
+      if (target < 0 || target >= list.length) return prev;
+      [list[index], list[target]] = [list[target], list[index]];
+      return { ...prev, questions: list };
+    });
+  };
+
+  const applyQuestionTemplate = (templateKey) => {
+    const tpl = QUESTION_TEMPLATES[templateKey];
+    if (!tpl) return;
+    setEditingForm((prev) =>
+      prev ? { ...prev, questions: tpl.questions.map((q) => ({ ...q })) } : prev
+    );
   };
 
   const applyImportFromCmsSite = (slug) => {
@@ -394,6 +656,24 @@ export default function GogliteReviewsModule({ agencySettings = null }) {
     setSaving(true);
     setFormError('');
     try {
+      const cleanedQuestions = (editingForm.questions || [])
+        .map((q, idx) => ({
+          id: slugifyLocal(q.id || `q_${idx + 1}`) || `q_${idx + 1}`,
+          label: String(q.label || '').trim(),
+          placeholder: String(q.placeholder || '').trim(),
+          helperText: String(q.helperText || '').trim(),
+          isInternalOnly: Boolean(q.isInternalOnly),
+          required: Boolean(q.required)
+        }))
+        .filter((q) => q.label.length > 0)
+        .slice(0, MAX_QUESTIONS);
+
+      if (cleanedQuestions.length === 0) {
+        setFormError('Debes definir al menos 1 pregunta válida para la encuesta.');
+        setSaving(false);
+        return;
+      }
+
       const payload = {
         name: editingForm.name,
         slug: editingForm.slug,
@@ -409,6 +689,7 @@ export default function GogliteReviewsModule({ agencySettings = null }) {
         plan: editingForm.plan,
         notifyEmail: editingForm.notifyEmail,
         isActive: editingForm.isActive,
+        questions: cleanedQuestions,
         branding: editingForm.branding
       };
 
@@ -1173,6 +1454,145 @@ export default function GogliteReviewsModule({ agencySettings = null }) {
                     />
                   </div>
                 </div>
+              </div>
+
+              {/* Editor de Preguntas de la Encuesta (máx. 5) */}
+              <div className="rounded-xl bg-slate-900/70 border border-slate-800 p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold text-white inline-flex items-center gap-1.5">
+                      <ListChecks className="w-4 h-4 text-orange-400" />
+                      Preguntas de la Encuesta
+                      <span className="ml-1 px-2 py-0.5 rounded-full bg-slate-800 text-[10px] font-mono text-slate-300">
+                        {(editingForm.questions || []).length} / {MAX_QUESTIONS} máx.
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">
+                      Personaliza según el rubro del cliente. Tope de {MAX_QUESTIONS} preguntas para mantener la encuesta en menos de 30 segundos.
+                    </p>
+                  </div>
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value) applyQuestionTemplate(e.target.value);
+                      e.target.value = '';
+                    }}
+                    className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] text-sky-300 font-semibold"
+                  >
+                    <option value="">Cargar plantilla por rubro...</option>
+                    {Object.entries(QUESTION_TEMPLATES).map(([key, tpl]) => (
+                      <option key={key} value={key}>
+                        {tpl.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-2.5">
+                  {(editingForm.questions || []).map((q, idx) => (
+                    <div
+                      key={`${q.id}-${idx}`}
+                      className={`rounded-xl border p-3 space-y-2 ${
+                        q.isInternalOnly
+                          ? 'bg-amber-500/5 border-amber-500/30'
+                          : 'bg-slate-950/70 border-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
+                            #{idx + 1}
+                          </span>
+                          {q.isInternalOnly && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-semibold">
+                              <Lock className="w-2.5 h-2.5" />
+                              Privada (no va a Google)
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleMoveQuestion(idx, -1)}
+                            disabled={idx === 0}
+                            className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30"
+                            title="Subir"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveQuestion(idx, 1)}
+                            disabled={idx === (editingForm.questions || []).length - 1}
+                            className="p-1 rounded text-slate-400 hover:text-white hover:bg-slate-800 disabled:opacity-30"
+                            title="Bajar"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveQuestion(idx)}
+                            disabled={(editingForm.questions || []).length <= 1}
+                            className="p-1 rounded text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 disabled:opacity-30"
+                            title="Eliminar pregunta"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <input
+                        type="text"
+                        required
+                        value={q.label}
+                        onChange={(e) => handleQuestionChange(idx, 'label', e.target.value)}
+                        placeholder="Escribe la pregunta para el cliente..."
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                      />
+
+                      <input
+                        type="text"
+                        value={q.placeholder || ''}
+                        onChange={(e) => handleQuestionChange(idx, 'placeholder', e.target.value)}
+                        placeholder="Texto de ejemplo (placeholder)..."
+                        className="w-full bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300"
+                      />
+
+                      <div className="flex flex-wrap items-center gap-4 pt-0.5">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(q.required)}
+                            onChange={(e) => handleQuestionChange(idx, 'required', e.target.checked)}
+                            className="rounded border-slate-600"
+                          />
+                          Obligatoria
+                        </label>
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-amber-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(q.isInternalOnly)}
+                            onChange={(e) => handleQuestionChange(idx, 'isInternalOnly', e.target.checked)}
+                            className="rounded border-slate-600"
+                          />
+                          Solo feedback interno privado (no se incluye en la reseña IA)
+                        </label>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleAddQuestion}
+                  disabled={(editingForm.questions || []).length >= MAX_QUESTIONS}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-dashed border-slate-700 hover:border-orange-500/60 hover:bg-orange-500/5 text-xs font-semibold text-slate-300 hover:text-orange-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {(editingForm.questions || []).length >= MAX_QUESTIONS
+                    ? `Tope alcanzado (${MAX_QUESTIONS} preguntas máximo)`
+                    : 'Agregar pregunta personalizada'}
+                </button>
               </div>
 
               <div className="flex flex-wrap items-center gap-4 pt-1">
