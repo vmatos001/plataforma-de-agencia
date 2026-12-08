@@ -610,22 +610,53 @@ export async function updateWhatsAppMetaSettingsAsync(patch = {}) {
   return payload;
 }
 
+function parseExtraMcpKeyHashes(raw) {
+  if (!raw) return [];
+  const items = Array.isArray(raw) ? raw : String(raw).split(/[\s,;]+/);
+  const hashes = [];
+  for (const item of items) {
+    const cleaned = String(item || '').trim();
+    if (!cleaned) continue;
+    // Permite formato "etiqueta:hash" (ej. "muse_ia:abcd...") o solo el hash SHA-256 hex de 64 chars
+    const candidate = cleaned.includes(':') ? cleaned.split(':').pop().trim() : cleaned;
+    if (/^[a-f0-9]{64}$/i.test(candidate)) {
+      hashes.push(candidate.toLowerCase());
+    }
+  }
+  return hashes;
+}
+
 export function verifyMcpAgentKey(providedKey) {
   if (!providedKey || typeof providedKey !== 'string') return false;
   const cleanKey = providedKey.trim();
   if (!cleanKey || COMPROMISED_MCP_KEYS.has(cleanKey)) return false;
 
   const settings = getAgencySettings();
-  const expectedHashHex = process.env.MCP_AGENT_KEY_SHA256 || settings.mcpAgentKeyHash;
-  if (!expectedHashHex || typeof expectedHashHex !== 'string' || expectedHashHex.length !== 64) {
-    return false;
+  const primaryHashHex = (process.env.MCP_AGENT_KEY_SHA256 || settings.mcpAgentKeyHash || '').trim().toLowerCase();
+  const extraHashes = [
+    ...parseExtraMcpKeyHashes(process.env.MCP_AGENT_KEYS_SHA256),
+    ...parseExtraMcpKeyHashes(settings.mcpAdditionalKeyHashes)
+  ];
+
+  const validHashes = [];
+  if (/^[a-f0-9]{64}$/i.test(primaryHashHex)) {
+    validHashes.push(primaryHashHex);
   }
+  for (const h of extraHashes) {
+    if (!validHashes.includes(h)) validHashes.push(h);
+  }
+
+  if (validHashes.length === 0) return false;
 
   try {
     const providedHash = crypto.createHash('sha256').update(cleanKey).digest();
-    const expectedHash = Buffer.from(expectedHashHex, 'hex');
-    if (expectedHash.length !== 32) return false;
-    return crypto.timingSafeEqual(providedHash, expectedHash);
+    for (const expectedHex of validHashes) {
+      const expectedHash = Buffer.from(expectedHex, 'hex');
+      if (expectedHash.length === 32 && crypto.timingSafeEqual(providedHash, expectedHash)) {
+        return true;
+      }
+    }
+    return false;
   } catch {
     return false;
   }
