@@ -56,8 +56,10 @@ import {
   buildQaChecklistStatus,
   computeProjectWorkSummary
 } from '../services/projectReadHelpers.js';
-import { db, ensureAuth } from '../../src/services/firebase.js';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import {
+  serverGetCollection,
+  serverQueryCollectionEq
+} from '../services/firebaseAdmin.js';
 import {
   getPlaybooksAsync,
   getPlaybookBySlugAsync,
@@ -68,15 +70,11 @@ import { logSecurityEvent } from '../services/auditLogger.js';
 
 async function fetchWorkCollectionsForAllProjects() {
   try {
-    await ensureAuth();
-    const [listsSnap, tasksSnap] = await Promise.all([
-      getDocs(collection(db, 'work_lists')),
-      getDocs(collection(db, 'work_tasks'))
+    const [workLists, workTasks] = await Promise.all([
+      serverGetCollection('work_lists'),
+      serverGetCollection('work_tasks')
     ]);
-    return {
-      workLists: listsSnap.docs.map(d => ({ id: d.id, ...d.data() })),
-      workTasks: tasksSnap.docs.map(d => ({ id: d.id, ...d.data() }))
-    };
+    return { workLists, workTasks };
   } catch {
     return { workLists: [], workTasks: [] };
   }
@@ -85,16 +83,12 @@ async function fetchWorkCollectionsForAllProjects() {
 async function fetchWorkCollectionsForProject(projectId) {
   if (!projectId) return { workLists: [], workTasks: [] };
   try {
-    await ensureAuth();
     const cleanId = String(projectId).trim();
-    const [listsSnap, tasksSnap] = await Promise.all([
-      getDocs(query(collection(db, 'work_lists'), where('proyectoId', '==', cleanId))),
-      getDocs(query(collection(db, 'work_tasks'), where('proyectoId', '==', cleanId)))
+    const [workLists, workTasks] = await Promise.all([
+      serverQueryCollectionEq('work_lists', 'proyectoId', cleanId),
+      serverQueryCollectionEq('work_tasks', 'proyectoId', cleanId)
     ]);
-    return {
-      workLists: listsSnap.docs.map(d => ({ id: d.id, ...d.data() })),
-      workTasks: tasksSnap.docs.map(d => ({ id: d.id, ...d.data() }))
-    };
+    return { workLists, workTasks };
   } catch {
     return { workLists: [], workTasks: [] };
   }

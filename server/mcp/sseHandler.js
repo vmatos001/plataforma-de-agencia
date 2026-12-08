@@ -1,6 +1,7 @@
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { createGogliteMcpServer } from './gogliteMcpServer.js';
 import { verifyMcpAgentKey } from '../services/agencySettingsStorage.js';
+import { getAdminFirestoreStatus } from '../services/firebaseAdmin.js';
 import { mcpLimiter } from '../middleware/rateLimiter.js';
 import { logSecurityEvent } from '../services/auditLogger.js';
 
@@ -113,6 +114,7 @@ export function setupMcpRoutes(app) {
   // Monitor de salud protegido
   app.get('/api/mcp/status', mcpLimiter, mcpAuth, (_req, res) => {
     purgeExpiredSessions();
+    const firestoreAdmin = getAdminFirestoreStatus();
     res.json({
       status: 'active',
       name: 'goglite-agency-mcp',
@@ -120,6 +122,7 @@ export function setupMcpRoutes(app) {
       activeSessions: activeSessions.size,
       maxSessions: MAX_SESSIONS,
       cloudSync: true,
+      firestoreAdmin,
       timestamp: new Date().toISOString()
     });
   });

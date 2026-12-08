@@ -3,8 +3,7 @@ import os from 'os';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
-import { db, ensureAuth } from '../../src/services/firebase.js';
+import { serverGetDoc, serverSetDoc } from './firebaseAdmin.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -582,10 +581,9 @@ export async function getWhatsAppMetaSettingsAsync({ bypassCache = false } = {})
     return { ...defaultAgencySettings.whatsappMetaSettings, ...local, ...cachedCloudWaMetaSettings };
   }
   try {
-    await ensureAuth();
-    const snap = await getDoc(doc(db, 'app_state', 'whatsapp_meta_settings'));
-    if (snap.exists()) {
-      const cloudData = snap.data() || {};
+    const snap = await serverGetDoc('app_state', 'whatsapp_meta_settings');
+    if (snap.exists) {
+      const cloudData = snap.data || {};
       cachedCloudWaMetaSettings = cloudData;
       cachedCloudWaMetaTs = Date.now();
       return { ...defaultAgencySettings.whatsappMetaSettings, ...local, ...cloudData };
@@ -605,8 +603,7 @@ export async function updateWhatsAppMetaSettingsAsync(patch = {}) {
   cachedCloudWaMetaSettings = payload;
   cachedCloudWaMetaTs = Date.now();
   try {
-    await ensureAuth();
-    await setDoc(doc(db, 'app_state', 'whatsapp_meta_settings'), payload, { merge: true });
+    await serverSetDoc('app_state', 'whatsapp_meta_settings', payload, { merge: true });
   } catch (err) {
     console.warn('[AgencySettings] Error sincronizando whatsappMetaSettings en Firestore:', err.message);
   }

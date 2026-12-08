@@ -1,5 +1,9 @@
-import { db, ensureAuth } from '../../src/services/firebase.js';
-import { collection, doc, getDoc, getDocs, setDoc, deleteDoc } from 'firebase/firestore';
+import {
+  serverGetDoc,
+  serverGetCollection,
+  serverSetDoc,
+  serverDeleteDoc
+} from './firebaseAdmin.js';
 import { pool } from './db.js';
 
 /**
@@ -34,18 +38,20 @@ export async function syncLeadToCloud(lead, { strict = false } = {}) {
 
   // 1. Sincronización con Cloud Firestore
   try {
-    await ensureAuth();
-    const leadRef = doc(db, 'crm_leads', cleanLead.id);
-    await setDoc(leadRef, cleanLead, { merge: true });
+    await serverSetDoc('crm_leads', cleanLead.id, cleanLead, { merge: true });
 
     if (cleanLead.portalToken) {
-      const portalRef = doc(db, 'portales', cleanLead.portalToken);
-      await setDoc(portalRef, {
-        token: cleanLead.portalToken,
-        lead: cleanLead,
-        portalConfig: cleanLead.portalConfig || {},
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
+      await serverSetDoc(
+        'portales',
+        cleanLead.portalToken,
+        {
+          token: cleanLead.portalToken,
+          lead: cleanLead,
+          portalConfig: cleanLead.portalConfig || {},
+          updatedAt: new Date().toISOString()
+        },
+        { merge: true }
+      );
     }
     console.error(`[CloudSync] Lead '${cleanLead.empresa || cleanLead.id}' sincronizado con Cloud Firestore.`);
   } catch (err) {
@@ -122,8 +128,7 @@ export async function deleteLeadFromCloud(leadId) {
   const idStr = String(leadId).trim();
 
   try {
-    await ensureAuth();
-    await deleteDoc(doc(db, 'crm_leads', idStr));
+    await serverDeleteDoc('crm_leads', idStr);
     console.error(`[CloudSync] Lead '${idStr}' eliminado de Cloud Firestore.`);
   } catch (err) {
     console.warn(`[CloudSync] Advertencia eliminando Firestore lead '${idStr}':`, err.message);
@@ -159,15 +164,19 @@ export async function syncPresupuestoToCloud(presupuesto, { strict = false } = {
   });
 
   try {
-    await ensureAuth();
-    await setDoc(doc(db, 'presupuestos', clean.id), clean, { merge: true });
+    await serverSetDoc('presupuestos', clean.id, clean, { merge: true });
 
     if (clean.portalToken) {
-      await setDoc(doc(db, 'portales', clean.portalToken), {
-        token: clean.portalToken,
-        presupuesto: clean,
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
+      await serverSetDoc(
+        'portales',
+        clean.portalToken,
+        {
+          token: clean.portalToken,
+          presupuesto: clean,
+          updatedAt: new Date().toISOString()
+        },
+        { merge: true }
+      );
     }
     console.error(`[CloudSync] Presupuesto '${clean.codigo || clean.id}' sincronizado con Cloud Firestore.`);
   } catch (err) {
@@ -193,15 +202,19 @@ export async function syncProyectoToCloud(proyecto, { strict = false } = {}) {
   });
 
   try {
-    await ensureAuth();
-    await setDoc(doc(db, 'proyectos', clean.id), clean, { merge: true });
+    await serverSetDoc('proyectos', clean.id, clean, { merge: true });
 
     if (clean.portalToken) {
-      await setDoc(doc(db, 'portales', clean.portalToken), {
-        token: clean.portalToken,
-        proyecto: clean,
-        updatedAt: new Date().toISOString()
-      }, { merge: true });
+      await serverSetDoc(
+        'portales',
+        clean.portalToken,
+        {
+          token: clean.portalToken,
+          proyecto: clean,
+          updatedAt: new Date().toISOString()
+        },
+        { merge: true }
+      );
     }
     console.error(`[CloudSync] Proyecto '${clean.codigo || clean.id}' sincronizado con Cloud Firestore.`);
   } catch (err) {
@@ -217,8 +230,7 @@ export async function syncProyectoToCloud(proyecto, { strict = false } = {}) {
 export async function deletePresupuestoFromCloud(id) {
   if (!id) return false;
   try {
-    await ensureAuth();
-    await deleteDoc(doc(db, 'presupuestos', String(id).trim()));
+    await serverDeleteDoc('presupuestos', String(id).trim());
     return true;
   } catch {
     return false;
@@ -228,8 +240,7 @@ export async function deletePresupuestoFromCloud(id) {
 export async function deleteProyectoFromCloud(id) {
   if (!id) return false;
   try {
-    await ensureAuth();
-    await deleteDoc(doc(db, 'proyectos', String(id).trim()));
+    await serverDeleteDoc('proyectos', String(id).trim());
     return true;
   } catch {
     return false;
@@ -240,9 +251,7 @@ export async function deleteProyectoFromCloud(id) {
  * Lee todos los leads del CRM desde Cloud Firestore (colección `crm_leads`).
  */
 export async function fetchCrmLeadsFromCloud() {
-  await ensureAuth();
-  const snap = await getDocs(collection(db, 'crm_leads'));
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  return serverGetCollection('crm_leads');
 }
 
 /**
@@ -251,12 +260,11 @@ export async function fetchCrmLeadsFromCloud() {
 export async function fetchCrmLeadByIdFromCloud(idOrPhone) {
   if (!idOrPhone) return null;
   const key = String(idOrPhone).trim();
-  await ensureAuth();
 
   // Intento directo O(1) por document ID
-  const directSnap = await getDoc(doc(db, 'crm_leads', key));
-  if (directSnap.exists()) {
-    return { id: directSnap.id, ...directSnap.data() };
+  const directSnap = await serverGetDoc('crm_leads', key);
+  if (directSnap.exists) {
+    return { id: directSnap.id, ...directSnap.data };
   }
 
   // Fallback por leadId o coincidencia parcial de teléfono
@@ -275,27 +283,21 @@ export async function fetchCrmLeadByIdFromCloud(idOrPhone) {
  * Lee todos los presupuestos desde Cloud Firestore (colección `presupuestos`).
  */
 export async function fetchPresupuestosFromCloud() {
-  await ensureAuth();
-  const snap = await getDocs(collection(db, 'presupuestos'));
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  return serverGetCollection('presupuestos');
 }
 
 /**
  * Lee todos los proyectos desde Cloud Firestore (colección `proyectos`).
  */
 export async function fetchProyectosFromCloud() {
-  await ensureAuth();
-  const snap = await getDocs(collection(db, 'proyectos'));
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  return serverGetCollection('proyectos');
 }
 
 /**
  * Lee todos los sitios CMS desde Cloud Firestore (colección `cms_sites`).
  */
 export async function fetchCmsSitesFromCloud() {
-  await ensureAuth();
-  const snap = await getDocs(collection(db, 'cms_sites'));
-  return snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  return serverGetCollection('cms_sites');
 }
 
 /**
@@ -303,13 +305,12 @@ export async function fetchCmsSitesFromCloud() {
  */
 export async function fetchAppStateDocFromCloud(docId) {
   if (!docId) return { exists: false, id: null, module: null, payload: null, updatedAt: null };
-  await ensureAuth();
   const cleanId = String(docId).trim();
-  const snap = await getDoc(doc(db, 'app_state', cleanId));
-  if (!snap.exists()) {
+  const snap = await serverGetDoc('app_state', cleanId);
+  if (!snap.exists) {
     return { exists: false, id: cleanId, module: null, payload: null, updatedAt: null };
   }
-  const data = snap.data() || {};
+  const data = snap.data || {};
   return {
     exists: true,
     id: snap.id,
@@ -341,8 +342,7 @@ export async function syncAppStateToCloud(docId, moduleName, payloadData, { stri
   });
 
   try {
-    await ensureAuth();
-    await setDoc(doc(db, 'app_state', cleanId), record, { merge: true });
+    await serverSetDoc('app_state', cleanId, record, { merge: true });
     console.error(`[CloudSync] app_state/${cleanId} sincronizado con Cloud Firestore.`);
     return true;
   } catch (err) {
