@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import apiClient from '../services/apiClient';
-import { getAppStateCloud, saveAppStateCloud, saveProyectoCloud, getProyectosCloud, isExcludedProyecto } from '../services/firestoreSyncService';
+import { getAppStateCloud, saveAppStateCloud, saveProyectoCloud, getProyectosCloud, getPresupuestosCloud, isExcludedProyecto } from '../services/firestoreSyncService';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -504,6 +504,35 @@ export const QA_CATEGORIES = [
   '7. DevOps, Infraestructura & Respaldo'
 ];
 
+const getProjectDisplayName = (proj) => {
+  if (!proj) return 'Cliente';
+  const rawName =
+    proj.cliente?.empresa ||
+    proj.onboarding?.datos?.nombreComercial ||
+    proj.nombre ||
+    proj.empresa ||
+    proj.cliente?.nombre ||
+    '';
+  return String(rawName).trim() || 'Cliente';
+};
+
+const getProjectCompanyShortName = (proj) => {
+  const full = getProjectDisplayName(proj);
+  const cleaned = full.split(/\s[—–-]\s/)[0]?.trim();
+  return cleaned || full;
+};
+
+const getProjectCode = (proj) => {
+  if (!proj) return '';
+  return String(proj.codigo || proj.presupuestoCodigo || '').trim();
+};
+
+const getProjectOptionLabel = (proj) => {
+  const code = getProjectCode(proj);
+  const name = getProjectDisplayName(proj);
+  return code ? `${code} · ${name}` : name;
+};
+
 export default function SeoLaunchQaModule({ selectedCountry = 'SV' }) {
   const [proyectos, setProyectos] = useState([]);
   const [selectedProyectoId, setSelectedProyectoId] = useState('');
@@ -531,7 +560,12 @@ export default function SeoLaunchQaModule({ selectedCountry = 'SV' }) {
         });
       };
 
-      let list = filterValidProjects(await getProyectosCloud());
+      const [cloudProjs, cloudProps] = await Promise.all([
+        getProyectosCloud().catch(() => []),
+        getPresupuestosCloud().catch(() => [])
+      ]);
+
+      let list = filterValidProjects(cloudProjs);
 
       try {
         const res = await apiClient.get('/api/proyectos');
@@ -547,6 +581,37 @@ export default function SeoLaunchQaModule({ selectedCountry = 'SV' }) {
         }
       } catch (err) {
         console.warn('Cargando proyectos desde almacenamiento local:', err);
+      }
+
+      // Enriquecer proyectos que no tengan datos de cliente/código usando su presupuesto vinculado
+      if (Array.isArray(cloudProps) && cloudProps.length > 0) {
+        list = list.map((p) => {
+          if (p.cliente?.empresa && (p.codigo || p.presupuestoCodigo)) return p;
+          const matchedProp = cloudProps.find(
+            (pr) =>
+              (p.presupuestoId && pr.id === p.presupuestoId) ||
+              (p.presupuestoCodigo && pr.codigo === p.presupuestoCodigo) ||
+              (p.leadId && pr.leadId === p.leadId) ||
+              pr.leadId === p.id ||
+              pr.id === p.id ||
+              (p.nombre &&
+                pr.cliente?.empresa &&
+                p.nombre.toLowerCase().includes(pr.cliente.empresa.toLowerCase()))
+          );
+          if (!matchedProp) return p;
+          return {
+            ...p,
+            codigo: p.codigo || matchedProp.codigo,
+            presupuestoId: p.presupuestoId || matchedProp.id,
+            presupuestoCodigo: p.presupuestoCodigo || matchedProp.codigo,
+            pais: p.pais || matchedProp.pais,
+            cliente: p.cliente?.empresa
+              ? p.cliente
+              : matchedProp.cliente
+                ? { ...matchedProp.cliente, ...(p.cliente || {}) }
+                : p.cliente
+          };
+        });
       }
 
       list = filterValidProjects(list);
@@ -568,11 +633,23 @@ export default function SeoLaunchQaModule({ selectedCountry = 'SV' }) {
     if (!proj) return;
 
     // Detectar URL inicial del proyecto
+    const companyForUrl = getProjectCompanyShortName(proj);
     const initialUrl =
+      proj.launchQa?.siteUrl ||
       proj.bovedaRepos?.urlProduccion ||
+      proj.bovedaRepos?.productionUrl ||
       proj.bovedaRepos?.stagingUrl ||
+      proj.repoVault?.urlProduccion ||
+      proj.repoVault?.productionUrl ||
+      proj.repoVault?.stagingUrl ||
+      proj.urlProduccion ||
+      proj.productionUrl ||
       proj.stagingUrl ||
-      (proj.cliente?.empresa ? `https://${proj.cliente.empresa.toLowerCase().replace(/[^a-z0-9]/g, '')}.com` : 'https://cliente-oficial.com');
+      proj.sitioWeb ||
+      proj.url ||
+      (companyForUrl && companyForUrl !== 'Cliente'
+        ? `https://${companyForUrl.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '')}.com`
+        : 'https://cliente-oficial.com');
     setSiteUrl(initialUrl);
 
     // Cargar checklist guardado para este proyecto desde Firestore
@@ -802,13 +879,13 @@ export default function SeoLaunchQaModule({ selectedCountry = 'SV' }) {
       case 'rich_results':
         return `https://search.google.com/test/rich-results?url=${encodedUrl}`;
       case 'google_maps':
-        return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(currentProject?.cliente?.empresa || cleanDomain || 'empresa')}`;
+        return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(getProjectCompanyShortName(currentProject) || cleanDomain || 'empresa')}`;
       case 'google_reviews':
-        return `https://www.google.com/search?q=${encodeURIComponent(currentProject?.cliente?.empresa || cleanDomain || 'empresa')}+reviews`;
+        return `https://www.google.com/search?q=${encodeURIComponent(getProjectCompanyShortName(currentProject) || cleanDomain || 'empresa')}+reviews`;
       case 'bing_places':
-        return `https://www.bing.com/maps?q=${encodeURIComponent(currentProject?.cliente?.empresa || cleanDomain || 'empresa')}`;
+        return `https://www.bing.com/maps?q=${encodeURIComponent(getProjectCompanyShortName(currentProject) || cleanDomain || 'empresa')}`;
       case 'apple_maps':
-        return `https://maps.apple.com/?q=${encodeURIComponent(currentProject?.cliente?.empresa || cleanDomain || 'empresa')}`;
+        return `https://maps.apple.com/?q=${encodeURIComponent(getProjectCompanyShortName(currentProject) || cleanDomain || 'empresa')}`;
       case 'ssl':
         return `https://www.sslshopper.com/ssl-checker.html#hostname=${host}`;
       case 'robots':
@@ -961,7 +1038,7 @@ export default function SeoLaunchQaModule({ selectedCountry = 'SV' }) {
               ) : (
                 proyectos.map(p => (
                   <option key={p.id} value={p.id}>
-                    {p.codigo || 'PROJ'} · {p.cliente?.empresa || p.cliente?.nombre || 'Cliente'}
+                    {getProjectOptionLabel(p)}
                   </option>
                 ))
               )}
@@ -1061,7 +1138,7 @@ export default function SeoLaunchQaModule({ selectedCountry = 'SV' }) {
           <div className="text-right hidden sm:block">
             <div className="text-[11px] text-slate-400 font-mono">Proyecto / Cliente:</div>
             <div className="text-xs font-bold text-white truncate max-w-xs">
-              {currentProject?.cliente?.empresa || 'Cliente Oficial'}
+              {getProjectDisplayName(currentProject) || 'Cliente Oficial'}
             </div>
             <div className="text-[10px] text-slate-500 font-mono mt-0.5">
               Protocolo Goglite Standard {totalItems}
@@ -1533,11 +1610,11 @@ export default function SeoLaunchQaModule({ selectedCountry = 'SV' }) {
           <div className="bg-slate-50 border border-slate-300 rounded-lg p-2.5 mb-2.5 grid grid-cols-4 gap-2 text-[10px] avoid-break">
             <div>
               <span className="text-slate-500 font-mono block text-[8.5px] uppercase">Cliente / Empresa:</span>
-              <strong className="text-slate-950 text-[10.5px] truncate block">{currentProject?.cliente?.empresa || 'Cliente'}</strong>
+              <strong className="text-slate-950 text-[10.5px] truncate block">{getProjectDisplayName(currentProject)}</strong>
             </div>
             <div>
               <span className="text-slate-500 font-mono block text-[8.5px] uppercase">Código Proyecto:</span>
-              <strong className="text-slate-950 text-[10.5px] font-mono block">{currentProject?.codigo || 'P-2026-001'}</strong>
+              <strong className="text-slate-950 text-[10.5px] font-mono block">{getProjectCode(currentProject) || currentProject?.id || 'S/C'}</strong>
             </div>
             <div>
               <span className="text-slate-500 font-mono block text-[8.5px] uppercase">URL Oficial Auditada:</span>
@@ -1649,10 +1726,10 @@ export default function SeoLaunchQaModule({ selectedCountry = 'SV' }) {
 
           <div>
             <div className="h-9 border-b border-slate-400 mx-auto w-40 mb-1 flex items-end justify-center">
-              <span className="font-serif italic text-xs text-slate-800">{currentProject?.cliente?.nombre || 'Cliente'}</span>
+              <span className="font-serif italic text-xs text-slate-800">{currentProject?.cliente?.nombre || getProjectCompanyShortName(currentProject)}</span>
             </div>
             <div className="font-bold text-slate-950 text-[10.5px]">{currentProject?.cliente?.nombre || 'Recibido por el Cliente'}</div>
-            <div className="text-[8.5px] text-slate-500 font-mono">Aceptación y Recepción Conforme · {currentProject?.cliente?.empresa || 'Cliente'}</div>
+            <div className="text-[8.5px] text-slate-500 font-mono">Aceptación y Recepción Conforme · {getProjectDisplayName(currentProject)}</div>
           </div>
         </div>
       </div>
