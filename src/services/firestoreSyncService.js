@@ -54,8 +54,6 @@ if (typeof window !== 'undefined') {
 const PERMANENTLY_EXCLUDED_COMPANIES = [
   'multiservicios gisselle',
   'clínica dental escalón',
-  'turisran',
-  'turisran dominicana',
   'inmobiliaria punta cana prime',
   'clínicas dentales san salvador don pedro'
 ];
